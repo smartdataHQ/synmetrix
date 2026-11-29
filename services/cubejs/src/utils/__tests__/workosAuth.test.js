@@ -1,6 +1,6 @@
 import { describe, it, before } from "node:test";
 import assert from "node:assert/strict";
-import { SignJWT } from "jose";
+import { SignJWT, generateKeyPair, exportJWK, createLocalJWKSet } from "jose";
 
 // Set TOKEN_SECRET before importing module under test
 const TEST_TOKEN_SECRET = "test-fraios-secret-key-at-least-32-chars!!";
@@ -91,5 +91,57 @@ describe("verifyFraiOSToken", () => {
       assert.ok(err.message.includes("expired"));
       return true;
     });
+  });
+
+  it("verifies ES256 site-bound FraiOS tokens offline via JWKS and enforces siteId", async () => {
+    const { publicKey, privateKey } = await generateKeyPair("ES256");
+    const jwk = await exportJWK(publicKey);
+    jwk.kid = "site-key-1";
+    jwk.alg = "ES256";
+    const localJwks = createLocalJWKSet({ keys: [jwk] });
+
+    const token = await new SignJWT({
+      userId: "u-site",
+      email: "dev@customer.example",
+      accountId: "org-site",
+      siteId: "site-eu-1",
+      provider: "mcp-oauth",
+      scope: "mcp:manage:dashboards",
+    })
+      .setProtectedHeader({ alg: "ES256", kid: "site-key-1" })
+      .setIssuedAt()
+      .setExpirationTime("15m")
+      .sign(privateKey);
+
+    assert.equal(detectTokenType(token), "fraios");
+
+    const verified = await verifyFraiOSToken(token, {
+      jwks: localJwks,
+      siteId: "site-eu-1",
+    });
+    assert.equal(verified.accountId, "org-site");
+    assert.equal(verified.siteId, "site-eu-1");
+
+    // Wrong siteId fails closed with 403
+    await assert.rejects(
+      () => verifyFraiOSToken(token, { jwks: localJwks, siteId: "site-other" }),
+      (err) => {
+        assert.equal(err.status, 403);
+        return true;
+      }
+    );
+
+    // HS256 rejected when requireEs256 is true
+    const hsToken = await makeHS256Token(
+      { userId: "u1", accountId: "org1" },
+      TEST_TOKEN_SECRET
+    );
+    await assert.rejects(
+      () => verifyFraiOSToken(hsToken, { requireEs256: true }),
+      (err) => {
+        assert.equal(err.status, 403);
+        return true;
+      }
+    );
   });
 });
