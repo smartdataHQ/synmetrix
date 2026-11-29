@@ -6,6 +6,7 @@ import YAML from "yaml";
 
 import createHasuraProxy from "./src/routes/hasuraProxy.js";
 import routes from "./src/routes/index.js";
+import { createSiteMcpRouter } from "./src/siteMcp/server.js";
 import { logging } from "./src/utils/logging.js";
 
 import { checkAuth } from "./src/utils/checkAuth.js";
@@ -175,6 +176,7 @@ app.get("/readyz", (_req, res) => {
   res.status(200).json({ health: "HEALTH", sqlServerReady: true });
 });
 
+app.use(createSiteMcpRouter());
 app.use(routes({ basePath, cubejs }));
 
 cubejs.initApp(app);

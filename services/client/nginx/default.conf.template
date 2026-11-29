@@ -62,4 +62,22 @@ server {
     proxy_read_timeout 600s;
     proxy_send_timeout 600s;
   }
+
+  # On-prem fraiOS Semantic Layer MCP & RFC 9728 discovery → CubeJS
+  location = /mcp/v1/manage {
+    proxy_pass http://$upstream_cubejs;
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Forwarded-Host $http_host;
+    proxy_buffering off;
+  }
+
+  location = /.well-known/oauth-protected-resource/mcp/v1/manage {
+    proxy_pass http://$upstream_cubejs;
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Forwarded-Host $http_host;
+  }
 }
