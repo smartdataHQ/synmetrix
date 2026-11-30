@@ -180,6 +180,22 @@ describe('buildFilterWhereClause', () => {
     assert.ok(result.includes("'it''s'"));
   });
 
+  it('ISO date-times are parsed explicitly; plain dates stay quoted', () => {
+    const result = buildFilterWhereClause(
+      [
+        { column: 'timestamp', operator: '>=', value: '2026-11-28T00:00:00Z' },
+        { column: 'timestamp', operator: '<', value: '2026-11-29T00:00:00.000+01:00' },
+        { column: 'event_date', operator: '>=', value: '2026-11-28' },
+        { column: 'label', operator: '=', value: '2026-11-28 10:00:00' },
+      ],
+      ['timestamp', 'event_date', 'label'],
+    );
+    assert.ok(result.includes("timestamp >= parseDateTime64BestEffort('2026-11-28T00:00:00Z', 3)"));
+    assert.ok(result.includes("timestamp < parseDateTime64BestEffort('2026-11-29T00:00:00.000+01:00', 3)"));
+    assert.ok(result.includes("event_date >= '2026-11-28'"));
+    assert.ok(result.includes("label = '2026-11-28 10:00:00'"));
+  });
+
   it('date values treated as quoted ISO strings', () => {
     const filters = [{ column: 'event_date', operator: '>=', value: '2025-01-01' }];
     const result = buildFilterWhereClause(filters, tableColumns);

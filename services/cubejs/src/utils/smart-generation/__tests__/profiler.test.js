@@ -1282,3 +1282,31 @@ describe('profileTable — generated SQL', () => {
     );
   });
 });
+
+describe('profileTable — a failed count is not "no rows"', () => {
+  const failingCounts = () =>
+    createMockDriver({
+      describeRows: [{ name: 'timestamp', type: "DateTime64(3, 'UTC')" }],
+      queryImpl: (sql) => {
+        if (sql.includes('system.parts_columns')) return [];
+        if (sql.startsWith('DESCRIBE TABLE')) return [{ name: 'timestamp', type: "DateTime64(3, 'UTC')" }];
+        if (sql.includes('count()')) throw new Error('Cannot parse string as DateTime64(3)');
+        return [{}];
+      },
+    });
+
+  it('reports the query error when filters were applied', async () => {
+    await assert.rejects(
+      profileTable(failingCounts(), 'mydb', 'sales_lines', {
+        filters: [{ column: 'timestamp', operator: '>=', value: '2026-11-28T00:00:00Z' }],
+      }),
+      /Table profile failed: Cannot parse string/,
+    );
+  });
+
+  it('still returns the columns when no filter was applied', async () => {
+    const result = await profileTable(failingCounts(), 'mydb', 'sales_lines');
+    assert.equal(result.row_count, 0);
+    assert.equal(result.columns.size, 1);
+  });
+});
