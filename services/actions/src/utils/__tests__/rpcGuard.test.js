@@ -1,6 +1,8 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 import {
   authorizeRpcRequest,
@@ -8,6 +10,8 @@ import {
   resolveRpcMethod,
   sanitizeRpcSession,
 } from "../rpcGuard.js";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 describe("actions /rpc/:method guard (path traversal & secret auth)", () => {
   it("loads only top-level .js RPC handlers (excludes __tests__)", () => {
@@ -110,6 +114,91 @@ describe("actions /rpc/:method guard (path traversal & secret auth)", () => {
         { HASURA_ACTION_SECRET: "alias-secret" },
       ).ok,
       true,
+    );
+
+    // Explicit ACTION_SECRET_ENFORCED=false allows zero-downtime secret staging
+    assert.deepEqual(
+      authorizeRpcRequest({}, { ...env, ACTION_SECRET_ENFORCED: "false" }),
+      { ok: true, enforced: false },
+    );
+  });
+
+  it("wires ACTION_SECRET / ACTIONS_CRON_SECRET headers on every Hasura action, event trigger, and cron trigger", (t) => {
+    const metadataDir = path.resolve(__dirname, "../../../../hasura/metadata");
+    if (!fs.existsSync(metadataDir)) {
+      t.skip("Hasura metadata outside isolated actions container build context");
+      return;
+    }
+
+    const actionsText = fs.readFileSync(
+      path.join(metadataDir, "actions.yaml"),
+      "utf8",
+    );
+    const actionHandlers = [
+      ...actionsText.matchAll(/handler:\s+'\{\{ACTIONS_URL\}\}\/rpc\/[^']+'/g),
+    ];
+    const actionSecrets = [
+      ...actionsText.matchAll(
+        /name:\s+x-hasura-action-secret\n\s+value_from_env:\s+ACTION_SECRET/g,
+      ),
+    ];
+    assert.ok(actionHandlers.length > 0);
+    assert.equal(
+      actionSecrets.length,
+      actionHandlers.length,
+      "Every Hasura action handler must send x-hasura-action-secret from ACTION_SECRET",
+    );
+
+    const tablesText = fs.readFileSync(
+      path.join(metadataDir, "tables.yaml"),
+      "utf8",
+    );
+    const triggerWebhooks = [
+      ...tablesText.matchAll(/webhook:\s+'\{\{ACTIONS_URL\}\}\/rpc\/[^']+'/g),
+    ];
+    const triggerSecrets = [
+      ...tablesText.matchAll(
+        /name:\s+x-hasura-action-secret\n\s+value_from_env:\s+ACTION_SECRET/g,
+      ),
+    ];
+    assert.ok(triggerWebhooks.length > 0);
+    assert.equal(
+      triggerSecrets.length,
+      triggerWebhooks.length,
+      "Every Hasura event trigger webhook must send x-hasura-action-secret from ACTION_SECRET",
+    );
+
+    const cronText = fs.readFileSync(
+      path.join(metadataDir, "cron_triggers.yaml"),
+      "utf8",
+    );
+    const cronWebhooks = [
+      ...cronText.matchAll(/webhook:\s+'\{\{ACTIONS_URL\}\}\/rpc\/[^']+'/g),
+    ];
+    const cronSecrets = [
+      ...cronText.matchAll(
+        /name:\s+x-actions-cron-secret\n\s+value_from_env:\s+ACTIONS_CRON_SECRET/g,
+      ),
+    ];
+    assert.ok(cronWebhooks.length > 0);
+    assert.equal(
+      cronSecrets.length,
+      cronWebhooks.length,
+      "Every Hasura cron trigger webhook must send x-actions-cron-secret from ACTIONS_CRON_SECRET",
+    );
+  });
+
+  it("createCronTaskByAlert attaches x-actions-cron-secret to dynamic alert and report cron triggers", () => {
+    const src = fs.readFileSync(
+      path.resolve(__dirname, "../../rpc/createCronTaskByAlert.js"),
+      "utf8",
+    );
+    assert.match(src, /name:\s*"x-actions-cron-secret"/);
+    assert.match(src, /value_from_env:\s*"ACTIONS_CRON_SECRET"/);
+    assert.equal(
+      (src.match(/headers:\s*CRON_TRIGGER_HEADERS/g) || []).length,
+      2,
+      "Both alert and report dynamic cron triggers must attach CRON_TRIGGER_HEADERS",
     );
   });
 

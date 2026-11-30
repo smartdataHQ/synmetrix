@@ -1,11 +1,17 @@
 - name: save_logs
   webhook: '{{ACTIONS_URL}}/rpc/save_logs'
+  headers:
+    - name: x-actions-cron-secret
+      value_from_env: ACTIONS_CRON_SECRET
   schedule: '* * * * *'
   include_in_metadata: true
   payload: {}
   comment: ""
 - name: audit_logs_retention_90d
   webhook: '{{ACTIONS_URL}}/rpc/audit_logs_retention'
+  headers:
+    - name: x-actions-cron-secret
+      value_from_env: ACTIONS_CRON_SECRET
   schedule: '0 4 * * *'
   include_in_metadata: true
   payload: {}

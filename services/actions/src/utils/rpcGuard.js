@@ -95,6 +95,10 @@ export function resolveRpcMethod(rawMethod, opts = {}) {
  * as soon as `ACTION_SECRET` or `HASURA_ACTION_SECRET` is set.
  */
 export function authorizeRpcRequest(reqHeaders = {}, env = process.env) {
+  if (env.ACTION_SECRET_ENFORCED === "false") {
+    return { ok: true, enforced: false };
+  }
+
   const expectedActionSecret =
     env.ACTION_SECRET || env.HASURA_ACTION_SECRET || "";
   if (!expectedActionSecret) {

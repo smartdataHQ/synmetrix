@@ -330,6 +330,9 @@
         num_retries: 3
         timeout_sec: 60
       webhook: '{{ACTIONS_URL}}/rpc/create_cron_task_by_alert'
+      headers:
+        - name: x-hasura-action-secret
+          value_from_env: ACTION_SECRET
       cleanup_config:
         batch_size: 10000
         clean_invocation_logs: false
@@ -347,6 +350,9 @@
         num_retries: 3
         timeout_sec: 60
       webhook: '{{ACTIONS_URL}}/rpc/delete_cron_task_by_alert'
+      headers:
+        - name: x-hasura-action-secret
+          value_from_env: ACTION_SECRET
       cleanup_config:
         batch_size: 10000
         clean_invocation_logs: false
@@ -472,6 +478,9 @@
         num_retries: 3
         timeout_sec: 60
       webhook: '{{ACTIONS_URL}}/rpc/emit_branch_lifecycle'
+      headers:
+        - name: x-hasura-action-secret
+          value_from_env: ACTION_SECRET
       cleanup_config:
         batch_size: 10000
         clean_invocation_logs: false
@@ -695,6 +704,9 @@
         num_retries: 3
         timeout_sec: 60
       webhook: '{{ACTIONS_URL}}/rpc/audit_dataschema_delete'
+      headers:
+        - name: x-hasura-action-secret
+          value_from_env: ACTION_SECRET
       cleanup_config:
         batch_size: 10000
         clean_invocation_logs: false
@@ -849,6 +861,9 @@
         num_retries: 0
         timeout_sec: 60
       webhook: '{{ACTIONS_URL}}/rpc/recalculate_dataschemas'
+      headers:
+        - name: x-hasura-action-secret
+          value_from_env: ACTION_SECRET
       cleanup_config:
         batch_size: 10000
         clean_invocation_logs: false
@@ -1311,6 +1326,9 @@
         num_retries: 3
         timeout_sec: 60
       webhook: '{{ACTIONS_URL}}/rpc/create_cron_task_by_alert'
+      headers:
+        - name: x-hasura-action-secret
+          value_from_env: ACTION_SECRET
       cleanup_config:
         batch_size: 10000
         clean_invocation_logs: false
@@ -1328,6 +1346,9 @@
         num_retries: 3
         timeout_sec: 60
       webhook: '{{ACTIONS_URL}}/rpc/delete_cron_task_by_alert'
+      headers:
+        - name: x-hasura-action-secret
+          value_from_env: ACTION_SECRET
       cleanup_config:
         batch_size: 10000
         clean_invocation_logs: false
@@ -1499,6 +1520,9 @@
         num_retries: 3
         timeout_sec: 60
       webhook: '{{ACTIONS_URL}}/rpc/emit_sql_credential_lifecycle'
+      headers:
+        - name: x-hasura-action-secret
+          value_from_env: ACTION_SECRET
       cleanup_config:
         batch_size: 10000
         clean_invocation_logs: false
@@ -1739,6 +1763,9 @@
         num_retries: 0
         timeout_sec: 60
       webhook: '{{ACTIONS_URL}}/rpc/create_team'
+      headers:
+        - name: x-hasura-action-secret
+          value_from_env: ACTION_SECRET
       cleanup_config:
         batch_size: 10000
         clean_invocation_logs: false
@@ -1824,6 +1851,9 @@
         num_retries: 0
         timeout_sec: 60
       webhook: '{{ACTIONS_URL}}/rpc/gen_schemas_docs'
+      headers:
+        - name: x-hasura-action-secret
+          value_from_env: ACTION_SECRET
       cleanup_config:
         batch_size: 10000
         clean_invocation_logs: false
@@ -1840,6 +1870,9 @@
         num_retries: 3
         timeout_sec: 60
       webhook: '{{ACTIONS_URL}}/rpc/audit_version_rollback'
+      headers:
+        - name: x-hasura-action-secret
+          value_from_env: ACTION_SECRET
       cleanup_config:
         batch_size: 10000
         clean_invocation_logs: false
@@ -1863,6 +1896,9 @@
         num_retries: 3
         timeout_sec: 60
       webhook: '{{ACTIONS_URL}}/rpc/emit_model_version_created'
+      headers:
+        - name: x-hasura-action-secret
+          value_from_env: ACTION_SECRET
       cleanup_config:
         batch_size: 10000
         clean_invocation_logs: false
