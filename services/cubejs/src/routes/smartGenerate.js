@@ -232,6 +232,7 @@ export default async (req, res, cubejs) => {
     dataSourceId: securityContext.userScope?.dataSource?.dataSourceId,
     branchId,
     readOnly: dryRun,
+    allowedTeamIds: securityContext?.allowedTeamIds ?? null,
   });
   if (denied) {
     return res

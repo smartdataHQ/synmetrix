@@ -114,7 +114,9 @@ export default async function deleteDataschema(req, res) {
   // defence per research R4).
   let hasuraToken;
   try {
-    hasuraToken = await hasuraTokenForUser(userId);
+    hasuraToken = await hasuraTokenForUser(userId, {
+      partition: payload?.partition ?? null,
+    });
   } catch {
     return respondError(
       res,

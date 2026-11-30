@@ -82,7 +82,9 @@ export default async function updateDataschema(req, res) {
 
   let hasuraToken;
   try {
-    hasuraToken = await hasuraTokenForUser(userId);
+    hasuraToken = await hasuraTokenForUser(userId, {
+      partition: payload?.partition ?? null,
+    });
   } catch {
     return respondError(
       res,

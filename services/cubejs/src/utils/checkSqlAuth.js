@@ -17,6 +17,11 @@ import {
   authenticateAudvitadSql,
   isAudvitadSqlLogin,
 } from "./audvitadSqlAuth.js";
+import {
+  extractTokenPartition,
+  filterUserByPartition,
+  resolveActivePartition,
+} from "./partitionScope.js";
 
 const buildSqlSecurityContext = (sqlCredentials) => {
   if (!sqlCredentials) {
@@ -116,8 +121,13 @@ const checkSqlAuth = async (request, userArg, passwordArg) => {
     const tokenType = detectTokenType(password);
 
     if (tokenType === "workos") {
-      // WorkOS JWT path — fail closed on verification failure
+      // WorkOS JWT path — fail closed on verification failure or missing partition
       const payload = await verifyWorkOSToken(password);
+      if (!extractTokenPartition(payload)) {
+        const error = new Error("403: Partition claim required");
+        error.status = 403;
+        throw error;
+      }
       const userId = await provisionUserFromWorkOS(payload);
 
       const userData = await findUser({ userId, includeModelCode: false });
@@ -128,9 +138,16 @@ const checkSqlAuth = async (request, userArg, passwordArg) => {
         throw error;
       }
 
+      const partitionScope = resolveActivePartition({
+        members: userData.members,
+        tokenType: "workos",
+        payload,
+      });
+      const scoped = filterUserByPartition(userData, partitionScope);
+
       // Username is the datasource ID
       const datasourceId = username;
-      const dataSource = userData.dataSources.find(
+      const dataSource = scoped.dataSources.find(
         (ds) => ds.id === datasourceId,
       );
 
@@ -143,8 +160,8 @@ const checkSqlAuth = async (request, userArg, passwordArg) => {
       }
 
       const userScope = defineUserScope(
-        userData.dataSources,
-        userData.members,
+        scoped.dataSources,
+        scoped.members,
         datasourceId,
       );
 
@@ -166,6 +183,7 @@ const checkSqlAuth = async (request, userArg, passwordArg) => {
         securityContext: {
           userId,
           userScope,
+          allowedTeamIds: [...partitionScope.teamIds],
           tokenPayload: {
             accountId: null,
             partition: payload?.partition ?? null,
@@ -174,8 +192,13 @@ const checkSqlAuth = async (request, userArg, passwordArg) => {
         },
       };
     } else if (tokenType === "fraios") {
-      // FraiOS JWT path — same flow, different verification
+      // fraiOS JWT path — fail closed on verification failure or missing partition
       const payload = await verifyFraiOSToken(password);
+      if (!extractTokenPartition(payload)) {
+        const error = new Error("403: Partition claim required");
+        error.status = 403;
+        throw error;
+      }
       const userId = await provisionUserFromFraiOS(payload);
 
       const userData = await findUser({ userId, includeModelCode: false });
@@ -186,8 +209,15 @@ const checkSqlAuth = async (request, userArg, passwordArg) => {
         throw error;
       }
 
+      const partitionScope = resolveActivePartition({
+        members: userData.members,
+        tokenType: "fraios",
+        payload,
+      });
+      const scoped = filterUserByPartition(userData, partitionScope);
+
       const datasourceId = username;
-      const dataSource = userData.dataSources.find(
+      const dataSource = scoped.dataSources.find(
         (ds) => ds.id === datasourceId,
       );
 
@@ -200,12 +230,12 @@ const checkSqlAuth = async (request, userArg, passwordArg) => {
       }
 
       const userScope = defineUserScope(
-        userData.dataSources,
-        userData.members,
+        scoped.dataSources,
+        scoped.members,
         datasourceId,
       );
 
-      // 099 T089 (FR-091): a SQL-API session was authenticated. FraiOS tokens
+      // 099 T089 (FR-091): a SQL-API session was authenticated. fraiOS tokens
       // carry both accountId and partition. Fire-and-forget; never throws /
       // never blocks the login (FR-007). Skips when no tenant.
       emitQueryEvent({
@@ -223,6 +253,7 @@ const checkSqlAuth = async (request, userArg, passwordArg) => {
         securityContext: {
           userId,
           userScope,
+          allowedTeamIds: [...partitionScope.teamIds],
           tokenPayload: {
             accountId: payload?.accountId ?? null,
             partition: payload?.partition ?? null,

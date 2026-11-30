@@ -1603,27 +1603,9 @@
           members:
             user_id:
               _eq: X-Hasura-User-Id
-  update_permissions:
-    - role: user
-      permission:
-        columns:
-          - name
-        filter:
-          members:
-            _and:
-              - user_id:
-                  _eq: X-Hasura-User-Id
-              - member_roles:
-                  team_role:
-                    _eq: owner
-        check:
-          members:
-            _and:
-              - user_id:
-                  _eq: X-Hasura-User-Id
-              - member_roles:
-                  team_role:
-                    _eq: owner
+  # SECURITY: UPDATE on teams (name and settings) removed for role user.
+  # Prevents renaming a team to pre-squat or hijack another partition's team
+  # name, and forces non-partition settings changes through RPC actions.
   delete_permissions:
     - role: user
       permission:

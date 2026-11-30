@@ -41,11 +41,18 @@ export const mintedTokenCache = {
   },
 
   /**
-   * Invalidate a specific userId's cached token.
+   * Invalidate a specific userId's cached token (both unscoped and any
+   * partition-scoped cache entries for that user).
    * @param {string} userId
    */
   invalidate(userId) {
     cache.delete(userId);
+    const prefix = `${userId}::`;
+    for (const key of cache.keys()) {
+      if (typeof key === "string" && key.startsWith(prefix)) {
+        cache.delete(key);
+      }
+    }
   },
 
   /**

@@ -9,12 +9,17 @@ import { detectTokenType, verifyWorkOSToken, verifyFraiOSToken } from "./workosA
 import defineUserScope from "./defineUserScope.js";
 import { buildAuthorityRevision } from "./buildSecurityContext.js";
 import { loadRules } from "./queryRewrite.js";
-
-const { JWT_KEY, JWT_ALGORITHM } = process.env;
+import {
+  extractTokenPartition,
+  filterUserByPartition,
+  resolveActivePartition,
+} from "./partitionScope.js";
 
 /**
  * Checks the authorization of the request and sets the security context.
- * Supports dual-token verification: WorkOS RS256 and Hasura HS256.
+ * Supports dual-token verification: WorkOS RS256, fraiOS ES256/HS256, and Hasura HS256.
+ * Enforces fail-closed active-account partition isolation for fraiOS, WorkOS,
+ * and partition-pinned Hasura tokens.
  *
  * @param {Object} req - The request object.
  * @returns {Promise<void>} A promise that resolves when the security context is set.
@@ -47,28 +52,46 @@ const checkAuth = async (req) => {
   }
 
   let userId;
+  let verifiedPayload = null;
   const tokenType = detectTokenType(authToken);
 
-  // 099 T086 (FR-091): retain the FraiOS tenant attribution alongside the
+  // 099 T086 (FR-091): retain the fraiOS tenant attribution alongside the
   // resolved userId so downstream semantic-event emitters can attribute events
-  // to the right tenant. Purely ADDITIVE — the auth validation below is
-  // unchanged; accountId/partition populate only on the token paths that carry
-  // them (FraiOS always; WorkOS partition when present), null otherwise.
+  // to the right tenant, and enforce active-partition isolation below.
   const tokenPayload = { accountId: null, partition: null, tokenType };
 
   if (tokenType === "workos") {
     // WorkOS RS256 path
     const payload = await verifyWorkOSToken(authToken);
+    verifiedPayload = payload;
+    const partition = extractTokenPartition(payload);
+    if (!partition) {
+      const error = new Error("403: Partition claim required");
+      error.status = 403;
+      throw error;
+    }
     userId = await provisionUserFromWorkOS(payload);
     tokenPayload.partition = payload?.partition ?? null;
   } else if (tokenType === "fraios") {
-    // FraiOS HS256 path
+    // fraiOS ES256 / HS256 acting token path
     const payload = await verifyFraiOSToken(authToken);
+    verifiedPayload = payload;
+    const partition = extractTokenPartition(payload);
+    if (!partition) {
+      const error = new Error("403: Partition claim required");
+      error.status = 403;
+      throw error;
+    }
     userId = await provisionUserFromFraiOS(payload);
     tokenPayload.accountId = payload?.accountId ?? null;
     tokenPayload.partition = payload?.partition ?? null;
   } else {
-    // Hasura HS256 path (existing)
+    // Hasura HS256 path (native UI tokens or proxy-minted partition-pinned tokens)
+    const {
+      JWT_KEY,
+      JWT_ALGORITHM = "HS256",
+      JWT_CLAIMS_NAMESPACE = "hasura",
+    } = process.env;
     let jwtDecoded;
     try {
       jwtDecoded = jwt.verify(authToken, JWT_KEY, {
@@ -78,7 +101,14 @@ const checkAuth = async (req) => {
       throw err;
     }
 
-    userId = jwtDecoded?.hasura?.["x-hasura-user-id"];
+    verifiedPayload = jwtDecoded;
+    const nsClaims = jwtDecoded?.[JWT_CLAIMS_NAMESPACE] || jwtDecoded?.hasura;
+    userId = nsClaims?.["x-hasura-user-id"];
+    tokenPayload.accountId = jwtDecoded?.accountId ?? null;
+    tokenPayload.partition = extractTokenPartition(
+      jwtDecoded,
+      JWT_CLAIMS_NAMESPACE,
+    );
   }
 
   if (!dataSourceId) {
@@ -99,25 +129,60 @@ const checkAuth = async (req) => {
     throw error;
   }
 
-  let userScope;
-  try {
-    userScope = defineUserScope(
-      user.dataSources,
-      user.members,
+  const resolveScopedUserScope = (resolvedUser) => {
+    const partitionScope = resolveActivePartition({
+      members: resolvedUser.members,
+      tokenType,
+      payload: verifiedPayload,
+    });
+
+    if (partitionScope.enforced) {
+      if (partitionScope.missingPartition) {
+        const error = new Error("403: Partition claim required");
+        error.status = 403;
+        throw error;
+      }
+      if (partitionScope.teamIds.size === 0) {
+        const error = new Error(
+          "403: Caller's partition matches no authorized teams",
+        );
+        error.status = 403;
+        throw error;
+      }
+    }
+
+    const scoped = filterUserByPartition(resolvedUser, partitionScope);
+
+    if (
+      partitionScope.enforced &&
+      !scoped.dataSources.some((ds) => ds.id === dataSourceId) &&
+      resolvedUser.dataSources.some((ds) => ds.id === dataSourceId)
+    ) {
+      const error = new Error(
+        `403: Datasource "${dataSourceId}" is outside the active partition`,
+      );
+      error.status = 403;
+      throw error;
+    }
+
+    const scope = defineUserScope(
+      scoped.dataSources,
+      scoped.members,
       dataSourceId,
       branchId,
-      branchVersionId
+      branchVersionId,
     );
+    return { userScope: scope, partitionScope };
+  };
+
+  let userScope;
+  let partitionScope;
+  try {
+    ({ userScope, partitionScope } = resolveScopedUserScope(user));
   } catch (err) {
     if (err.status === 404 && (dataSourceId || branchId || branchVersionId)) {
       user = await findUser({ userId, includeModelCode: false });
-      userScope = defineUserScope(
-        user.dataSources,
-        user.members,
-        dataSourceId,
-        branchId,
-        branchVersionId
-      );
+      ({ userScope, partitionScope } = resolveScopedUserScope(user));
     } else {
       throw err;
     }
@@ -128,6 +193,7 @@ const checkAuth = async (req) => {
     userId,
     userScope,
     tokenPayload,
+    allowedTeamIds: partitionScope.enforced ? [...partitionScope.teamIds] : null,
     queryRules: await rulesRead,
   };
   req.securityContext.authorityRevision = buildAuthorityRevision(

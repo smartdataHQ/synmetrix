@@ -11,7 +11,7 @@ import { fetchGraphQL } from "../utils/graphql.js";
 import { hasuraTokenForUser } from "../utils/mintHasuraToken.js";
 import { requireOwnerOrAdmin } from "../utils/requireOwnerOrAdmin.js";
 import { scanCrossCubeReferences } from "../utils/referenceScanner.js";
-import { resolvePartitionTeamIds } from "./discover.js";
+import { resolveActivePartition } from "../utils/partitionScope.js";
 import { ErrorCode } from "../utils/errorCodes.js";
 import { extractCubes } from "./discover.js";
 
@@ -98,7 +98,7 @@ export default async function validateInBranch(req, res) {
       message: verified.error.message,
     });
   }
-  const { payload, userId } = verified;
+  const { payload, tokenType, userId } = verified;
 
   const body = req.body || {};
   const { branchId, mode, draft, targetDataschemaId } = body;
@@ -195,15 +195,26 @@ export default async function validateInBranch(req, res) {
   const teamId = branchRow.datasource?.team_id;
   const user = await findUser({ userId, includeModelCode: false });
 
-  // Partition gate (FR-015).
-  const partitionTeamIds = resolvePartitionTeamIds(
-    user.members,
-    payload.partition
-  );
-  if (partitionTeamIds && !partitionTeamIds.has(teamId)) {
+  // Team membership + active-partition gate (FR-015, fail-closed).
+  const isTeamMember = (user.members || []).some((m) => m?.team_id === teamId);
+  if (!isTeamMember) {
     return respondJson(res, 403, {
       code: ErrorCode.DELETE_BLOCKED_AUTHORIZATION,
-      message: "Caller's partition does not match the branch's team",
+      message: "Caller is not a member of the branch's team",
+    });
+  }
+
+  const partitionScope = resolveActivePartition({
+    members: user.members,
+    tokenType,
+    payload,
+  });
+  if (partitionScope.enforced && !partitionScope.teamIds.has(teamId)) {
+    return respondJson(res, 403, {
+      code: ErrorCode.DELETE_BLOCKED_AUTHORIZATION,
+      message: partitionScope.missingPartition
+        ? "Partition claim required"
+        : "Caller's partition does not match the branch's team",
     });
   }
 
@@ -219,7 +230,9 @@ export default async function validateInBranch(req, res) {
   // the user-role select permission).
   let existing;
   try {
-    const hasuraToken = await hasuraTokenForUser(userId);
+    const hasuraToken = await hasuraTokenForUser(userId, {
+      partition: partitionScope.partition,
+    });
     existing = await findDataSchemas({ branchId, authToken: hasuraToken });
   } catch (err) {
     return respondJson(res, 503, {

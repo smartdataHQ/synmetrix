@@ -27,7 +27,8 @@ export default async function metaSingleCube(req, res, cubejs) {
     });
   }
 
-  const { authToken, userId, userScope } = req.securityContext || {};
+  const { authToken, userId, userScope, allowedTeamIds } =
+    req.securityContext || {};
   if (!userScope?.dataSource) {
     return res.status(400).json({
       code: "cube_not_found",
@@ -39,7 +40,17 @@ export default async function metaSingleCube(req, res, cubejs) {
   const branchHeader = req.headers["x-hasura-branch-id"] || undefined;
 
   const user = await findUser({ userId, includeModelCode: false });
-  const dataSource = user.dataSources.find((ds) => ds.id === datasourceId);
+  const allowedTeams = Array.isArray(allowedTeamIds)
+    ? new Set(allowedTeamIds)
+    : null;
+  const scopedMembers = allowedTeams
+    ? (user.members || []).filter((m) => allowedTeams.has(m?.team_id))
+    : user.members;
+  const dataSource = (user.dataSources || []).find(
+    (ds) =>
+      ds.id === datasourceId &&
+      (!allowedTeams || allowedTeams.has(ds.team_id))
+  );
   if (!dataSource) {
     return res.status(404).json({
       code: ErrorCode.CUBE_NOT_FOUND,
@@ -59,7 +70,7 @@ export default async function metaSingleCube(req, res, cubejs) {
       authToken,
       dataSource,
       branchId: branchHeader,
-      allMembers: user.members,
+      allMembers: scopedMembers,
     });
     metaConfig = result.metaConfig;
     resolvedBranchId = result.branchId;

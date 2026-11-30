@@ -111,3 +111,109 @@ describe("export_data_models authorization", () => {
     assert.equal(res.error, true);
   });
 });
+
+describe("update_team_settings & update_team_properties partition immutability", () => {
+  it("updateTeamSettings unconditionally rejects partition mutations for owners and portal admins", async () => {
+    const { default: updateTeamSettings } = await import("../updateTeamSettings.js");
+    let gqlCalls = 0;
+    const deps = {
+      fetchGraphQL: async () => {
+        gqlCalls++;
+        return { data: {} };
+      },
+      isPortalAdmin: async () => true,
+      invalidateAllUserCaches: () => {},
+    };
+
+    for (const payload of [
+      { partition: "org-b" },
+      { PARTITION: "org-b" },
+      { " Partition ": null },
+    ]) {
+      const res = await updateTeamSettings(
+        { "x-hasura-user-id": OWNER },
+        { team_id: "team-1", settings: payload },
+        {},
+        deps
+      );
+      assert.equal(res.code, "forbidden");
+    }
+    assert.equal(gqlCalls, 0, "must never call Hasura when partition key is present");
+  });
+
+  it("updateTeamSettings allows non-partition updates and preserves existing partition", async () => {
+    const { default: updateTeamSettings } = await import("../updateTeamSettings.js");
+    let savedSettings = null;
+    const deps = {
+      fetchGraphQL: async (query, vars) => {
+        if (query.includes("GetTeamSettings")) {
+          return { data: { teams_by_pk: { settings: { partition: "org-a" } } } };
+        }
+        if (query.includes("update_teams_by_pk")) {
+          savedSettings = vars.settings;
+          return { data: { update_teams_by_pk: { id: "team-1", settings: vars.settings } } };
+        }
+        return { data: { members: [{ member_roles: [{ team_role: "owner" }] }], query_rewrite_rules: [] } };
+      },
+      isPortalAdmin: async () => false,
+      invalidateAllUserCaches: () => {},
+    };
+
+    const res = await updateTeamSettings(
+      { "x-hasura-user-id": OWNER },
+      { team_id: "team-1", settings: { default_models: { opt_out: ["semantic_events"] } } },
+      {},
+      deps
+    );
+    assert.equal(res.code, "ok");
+    assert.deepEqual(savedSettings, {
+      partition: "org-a",
+      default_models: { opt_out: ["semantic_events"] },
+    });
+  });
+
+  it("updateTeamProperties rejects partition mutations and preserves existing partition when omitted", async () => {
+    const { default: updateTeamProperties } = await import("../updateTeamProperties.js");
+    let savedSettings = null;
+    let mutationCalls = 0;
+    const deps = {
+      fetchGraphQL: async (query, vars) => {
+        if (query.includes("GetTeam")) {
+          return { data: { teams_by_pk: { id: "team-1", settings: { partition: "org-a", old_key: "v" } } } };
+        }
+        if (query.includes("update_teams_by_pk")) {
+          mutationCalls++;
+          savedSettings = vars.settings;
+          return { data: { update_teams_by_pk: { id: "team-1" } } };
+        }
+        return { data: {} };
+      },
+      isPortalAdmin: async () => true,
+      invalidateAllUserCaches: () => {},
+    };
+
+    for (const payload of [
+      { partition: "org-b" },
+      { PARTITION: "org-b" },
+      { Partition: null },
+    ]) {
+      const blocked = await updateTeamProperties(
+        { "x-hasura-user-id": OWNER },
+        { team_id: "team-1", properties: payload },
+        {},
+        deps
+      );
+      assert.equal(blocked.success, false);
+    }
+    assert.equal(mutationCalls, 0);
+
+    const ok = await updateTeamProperties(
+      { "x-hasura-user-id": OWNER },
+      { team_id: "team-1", properties: { region: "eu" } },
+      {},
+      deps
+    );
+    assert.equal(ok.success, true);
+    assert.deepEqual(savedSettings, { partition: "org-a", region: "eu" });
+  });
+});

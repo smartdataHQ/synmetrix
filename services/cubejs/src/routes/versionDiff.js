@@ -5,7 +5,7 @@ import {
   findVersionBranch,
   findVersionDataschemas,
 } from "../utils/dataSourceHelpers.js";
-import { resolvePartitionTeamIds } from "./discover.js";
+import { resolveActivePartition } from "../utils/partitionScope.js";
 import { diffVersions } from "../utils/versionDiff.js";
 import { ErrorCode, respondError } from "../utils/errorCodes.js";
 
@@ -25,7 +25,7 @@ export default async function versionDiff(req, res) {
       verified.error.message
     );
   }
-  const { payload, userId } = verified;
+  const { payload, tokenType, userId } = verified;
 
   const { fromVersionId, toVersionId } = req.body || {};
   if (!fromVersionId || !toVersionId) {
@@ -70,26 +70,33 @@ export default async function versionDiff(req, res) {
     );
   }
 
+  const user = await findUser({ userId, includeModelCode: false });
+  const partitionScope = resolveActivePartition({
+    members: user.members,
+    tokenType,
+    payload,
+  });
+  if (
+    partitionScope.enforced &&
+    (!partitionScope.teamIds.has(fromMeta.teamId) ||
+      !partitionScope.teamIds.has(toMeta.teamId))
+  ) {
+    return respondError(
+      res,
+      403,
+      ErrorCode.DIFF_INVALID_REQUEST,
+      partitionScope.missingPartition
+        ? "Partition claim required"
+        : "Caller's partition does not match the branch's team"
+    );
+  }
+
   if (fromMeta.branchId !== toMeta.branchId) {
     return respondError(
       res,
       400,
       ErrorCode.DIFF_CROSS_BRANCH,
       "Diff requires both versions on the same branch"
-    );
-  }
-
-  const user = await findUser({ userId, includeModelCode: false });
-  const partitionTeamIds = resolvePartitionTeamIds(
-    user.members,
-    payload.partition
-  );
-  if (partitionTeamIds && !partitionTeamIds.has(toMeta.teamId)) {
-    return respondError(
-      res,
-      403,
-      ErrorCode.DIFF_INVALID_REQUEST,
-      "Caller's partition does not match the branch's team"
     );
   }
 
@@ -100,6 +107,7 @@ export default async function versionDiff(req, res) {
     dataSourceId: toMeta.datasourceId,
     branchId: toMeta.branchId,
     readOnly: true,
+    allowedTeamIds: partitionScope.teamIds,
   });
   if (denied) {
     return denied.status === 404

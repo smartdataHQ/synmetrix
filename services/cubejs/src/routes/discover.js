@@ -3,6 +3,12 @@ import YAML from "yaml";
 import { detectTokenType, verifyWorkOSToken, verifyFraiOSToken } from "../utils/workosAuth.js";
 import { findUserWithModelCode, provisionUserFromWorkOS, provisionUserFromFraiOS } from "../utils/dataSourceHelpers.js";
 import { parseCubesFromJs } from "../utils/smart-generation/diffModels.js";
+import {
+  extractTokenPartition,
+  normalizePartition,
+  resolveActivePartition,
+  teamMatchesPartition,
+} from "../utils/partitionScope.js";
 
 /**
  * Extract cube name + description from a dataschema file.
@@ -37,13 +43,14 @@ export function extractCubes(schema) {
 }
 
 /**
- * Build a set of team IDs whose partition matches the JWT partition claim.
+ * Build a set of team IDs whose partition matches the JWT partition claim
+ * (matched by `team.name` OR `team.settings.partition`, case-insensitive).
  */
 export function resolvePartitionTeamIds(members, partition) {
-  if (!partition) return null; // no filtering if no partition in token
+  if (!normalizePartition(partition)) return null; // no filtering if no partition in token
   const ids = new Set();
-  for (const member of members) {
-    if (member.team?.settings?.partition === partition) {
+  for (const member of members || []) {
+    if (member?.team_id && teamMatchesPartition(member.team, partition)) {
       ids.add(member.team_id);
     }
   }
@@ -116,12 +123,18 @@ export default async function discover(req, res) {
 
     if (tokenType === "workos") {
       payload = await verifyWorkOSToken(token);
+      if (!extractTokenPartition(payload)) {
+        return res.status(403).json({ error: "Partition claim required" });
+      }
       userId = await provisionUserFromWorkOS(payload);
     } else if (tokenType === "fraios") {
       payload = await verifyFraiOSToken(token);
+      if (!extractTokenPartition(payload)) {
+        return res.status(403).json({ error: "Partition claim required" });
+      }
       userId = await provisionUserFromFraiOS(payload);
     } else {
-      return res.status(403).json({ error: "WorkOS or FraiOS token required" });
+      return res.status(403).json({ error: "WorkOS or fraiOS token required" });
     }
 
     // --- Fetch user's datasources across all team memberships ---
@@ -132,13 +145,18 @@ export default async function discover(req, res) {
     }
 
     // Only return datasources from the team matching the JWT partition claim
-    const partitionTeamIds = resolvePartitionTeamIds(
-      user.members,
-      payload.partition
-    );
+    // (fail closed — never falls back to all user.dataSources).
+    const partitionScope = resolveActivePartition({
+      members: user.members,
+      tokenType,
+      payload,
+    });
+    if (partitionScope.missingPartition) {
+      return res.status(403).json({ error: "Partition claim required" });
+    }
 
     res.json({
-      datasources: buildDiscoverResponse(user.dataSources, partitionTeamIds),
+      datasources: buildDiscoverResponse(user.dataSources, partitionScope.teamIds),
       usage: {
         description:
           "All /api/v1/* endpoints (except /discover and /version) require these headers for datasource context.",

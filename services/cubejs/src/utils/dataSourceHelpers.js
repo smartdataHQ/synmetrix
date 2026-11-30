@@ -14,6 +14,11 @@ const WORKOS_SUB_CACHE_MAX_SIZE = 1000;
 // Singleflight map: dedup concurrent provision calls for the same sub
 const inflightProvisions = new Map();
 
+// Listing routes (meta-all, discover) read every model's code. They decide no
+// authority, so one read serves a user for 30 s; authority paths call findUser.
+const MODEL_CODE_TTL_MS = 30_000;
+const modelCodeReads = new Map();
+
 export function getWorkosSubCacheEntry(sub) {
   const entry = workosSubCache.get(sub);
   if (!entry) return null;
@@ -40,7 +45,19 @@ export function invalidateWorkosSubCache(sub) {
   }
 }
 
-export function invalidateUserCache() {}
+export function invalidateUserCache(userId) {
+  if (userId) {
+    modelCodeReads.delete(userId);
+    for (const [sub, entry] of workosSubCache.entries()) {
+      if (entry?.userId === userId) {
+        workosSubCache.delete(sub);
+      }
+    }
+  } else {
+    modelCodeReads.clear();
+    workosSubCache.clear();
+  }
+}
 
 const sourceFragment = `
   id
@@ -253,10 +270,6 @@ const versionBranchQuery = `
   }
 `;
 
-// Listing routes (meta-all, discover) read every model's code. They decide no
-// authority, so one read serves a user for 30 s; authority paths call findUser.
-const MODEL_CODE_TTL_MS = 30_000;
-const modelCodeReads = new Map();
 export const findUserWithModelCode = (userId) => {
   const hit = modelCodeReads.get(userId);
   if (hit && Date.now() - hit.at < MODEL_CODE_TTL_MS) return hit.read;
@@ -308,11 +321,19 @@ export const authorizeBranchAccess = async ({
   dataSourceId,
   branchId,
   readOnly = false,
+  allowedTeamIds = null,
 }) => {
+  const teamFilter =
+    allowedTeamIds instanceof Set
+      ? allowedTeamIds
+      : Array.isArray(allowedTeamIds)
+        ? new Set(allowedTeamIds)
+        : null;
   const lookup = (user) =>
     user?.dataSources?.find(
       (ds) =>
         ds.id === dataSourceId &&
+        (!teamFilter || teamFilter.has(ds.team_id)) &&
         (ds.branches || []).some((b) => b.id === branchId)
     );
 
