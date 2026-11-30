@@ -5,7 +5,14 @@ import redisClient from "../utils/redis.js";
 
 import deleteCronTaskByReport from "./deleteCronTaskByAlert.js";
 
-const getCronTaskParamsForAlert = (payload) => {
+const CRON_TRIGGER_HEADERS = [
+  {
+    name: "x-actions-cron-secret",
+    value_from_env: "ACTIONS_CRON_SECRET",
+  },
+];
+
+export const getCronTaskParamsForAlert = (payload) => {
   const { trigger_config: triggerConfig, schedule, id } = payload || {};
 
   const timeout = (parseInt(triggerConfig?.requestTimeout, 10) || 1) * 60;
@@ -19,6 +26,7 @@ const getCronTaskParamsForAlert = (payload) => {
       payload: {
         id,
       },
+      headers: CRON_TRIGGER_HEADERS,
       retry_conf: {
         num_retries: 0,
         retry_interval_seconds: 0,
@@ -30,7 +38,7 @@ const getCronTaskParamsForAlert = (payload) => {
   };
 };
 
-const getCronTaskParamsForReport = (payload) => {
+export const getCronTaskParamsForReport = (payload) => {
   const { schedule, id } = payload || {};
 
   return {
@@ -42,6 +50,7 @@ const getCronTaskParamsForReport = (payload) => {
       payload: {
         id,
       },
+      headers: CRON_TRIGGER_HEADERS,
       retry_conf: {
         num_retries: 5,
         retry_interval_seconds: 10,

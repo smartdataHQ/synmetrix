@@ -52,6 +52,7 @@ services:
       DEFAULT_MODELS_COHORTS: ${DEFAULT_MODELS_COHORTS:-4}
       DEFAULT_MODELS_DRIFT_PROBES: ${DEFAULT_MODELS_DRIFT_PROBES:-}
       ACTIONS_CRON_SECRET: ${ACTIONS_CRON_SECRET:-}
+      ACTION_SECRET: ${ACTION_SECRET:-}
     networks:
       - synmetrix_default
 
@@ -157,6 +158,7 @@ services:
       ENABLE_TELEMETRY: "false"
       CONSOLE_MODE: server
       ACTIONS_CRON_SECRET: ${ACTIONS_CRON_SECRET:-}
+      ACTION_SECRET: ${ACTION_SECRET:-}
     depends_on:
       - postgres
       - redis

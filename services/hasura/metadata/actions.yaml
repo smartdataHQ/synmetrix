@@ -14,6 +14,9 @@ actions:
     definition:
       kind: synchronous
       handler: '{{ACTIONS_URL}}/rpc/check_connection'
+      headers:
+        - name: x-hasura-action-secret
+          value_from_env: ACTION_SECRET
       forward_client_headers: true
       timeout: 30
     permissions:
@@ -22,6 +25,9 @@ actions:
     definition:
       kind: asynchronous
       handler: '{{ACTIONS_URL}}/rpc/create_events'
+      headers:
+        - name: x-hasura-action-secret
+          value_from_env: ACTION_SECRET
       forward_client_headers: true
       timeout: 10
     permissions:
@@ -30,6 +36,9 @@ actions:
     definition:
       kind: synchronous
       handler: '{{ACTIONS_URL}}/rpc/create_team'
+      headers:
+        - name: x-hasura-action-secret
+          value_from_env: ACTION_SECRET
       forward_client_headers: true
       timeout: 30
     permissions:
@@ -38,6 +47,9 @@ actions:
     definition:
       kind: synchronous
       handler: '{{ACTIONS_URL}}/rpc/export_data_models'
+      headers:
+        - name: x-hasura-action-secret
+          value_from_env: ACTION_SECRET
       forward_client_headers: true
       timeout: 60
     permissions:
@@ -46,6 +58,9 @@ actions:
     definition:
       kind: ""
       handler: '{{ACTIONS_URL}}/rpc/fetch_dataset'
+      headers:
+        - name: x-hasura-action-secret
+          value_from_env: ACTION_SECRET
       forward_client_headers: true
       timeout: 60
     permissions:
@@ -54,6 +69,9 @@ actions:
     definition:
       kind: ""
       handler: '{{ACTIONS_URL}}/rpc/fetch_meta'
+      headers:
+        - name: x-hasura-action-secret
+          value_from_env: ACTION_SECRET
       forward_client_headers: true
       # Cube.js compile of a cold schema can run 14-30s; default 30s was
       # racing the compile and surfacing as "save timeout" in the editor.
@@ -64,6 +82,9 @@ actions:
     definition:
       kind: ""
       handler: '{{ACTIONS_URL}}/rpc/fetch_tables'
+      headers:
+        - name: x-hasura-action-secret
+          value_from_env: ACTION_SECRET
       forward_client_headers: true
       timeout: 180
     permissions:
@@ -72,6 +93,9 @@ actions:
     definition:
       kind: synchronous
       handler: '{{ACTIONS_URL}}/rpc/gen_schemas'
+      headers:
+        - name: x-hasura-action-secret
+          value_from_env: ACTION_SECRET
       forward_client_headers: true
       timeout: 180
     permissions:
@@ -80,6 +104,9 @@ actions:
     definition:
       kind: synchronous
       handler: '{{ACTIONS_URL}}/rpc/gen_sql'
+      headers:
+        - name: x-hasura-action-secret
+          value_from_env: ACTION_SECRET
       forward_client_headers: true
       timeout: 60
     permissions:
@@ -88,6 +115,9 @@ actions:
     definition:
       kind: synchronous
       handler: '{{ACTIONS_URL}}/rpc/invite_team_member'
+      headers:
+        - name: x-hasura-action-secret
+          value_from_env: ACTION_SECRET
       forward_client_headers: true
       timeout: 30
     permissions:
@@ -96,6 +126,9 @@ actions:
     definition:
       kind: ""
       handler: '{{ACTIONS_URL}}/rpc/pre_aggregation_preview'
+      headers:
+        - name: x-hasura-action-secret
+          value_from_env: ACTION_SECRET
       forward_client_headers: true
       timeout: 60
     permissions:
@@ -104,6 +137,9 @@ actions:
     definition:
       kind: ""
       handler: '{{ACTIONS_URL}}/rpc/pre_aggregations'
+      headers:
+        - name: x-hasura-action-secret
+          value_from_env: ACTION_SECRET
       timeout: 60
     permissions:
       - role: user
@@ -111,6 +147,9 @@ actions:
     definition:
       kind: synchronous
       handler: '{{ACTIONS_URL}}/rpc/run_query'
+      headers:
+        - name: x-hasura-action-secret
+          value_from_env: ACTION_SECRET
       forward_client_headers: true
       # User queries against analytical stores can be slow on cold caches
       # / large scans. 300s matches the longest-running Cube.js queries
@@ -122,6 +161,9 @@ actions:
     definition:
       kind: synchronous
       handler: '{{ACTIONS_URL}}/rpc/profileTable'
+      headers:
+        - name: x-hasura-action-secret
+          value_from_env: ACTION_SECRET
       forward_client_headers: true
       # Profiling does multiple ClickHouse passes (DESCRIBE, distinct counts,
       # LC probes, map key enumeration, nested-array stats). On large tables
@@ -133,6 +175,9 @@ actions:
     definition:
       kind: synchronous
       handler: '{{ACTIONS_URL}}/rpc/smartGenSchemas'
+      headers:
+        - name: x-hasura-action-secret
+          value_from_env: ACTION_SECRET
       forward_client_headers: true
       timeout: 300
     permissions:
@@ -141,6 +186,9 @@ actions:
     definition:
       kind: synchronous
       handler: '{{ACTIONS_URL}}/rpc/updateTeamSettings'
+      headers:
+        - name: x-hasura-action-secret
+          value_from_env: ACTION_SECRET
       forward_client_headers: true
       timeout: 30
     permissions:
@@ -149,6 +197,9 @@ actions:
     definition:
       kind: synchronous
       handler: '{{ACTIONS_URL}}/rpc/listAllTeams'
+      headers:
+        - name: x-hasura-action-secret
+          value_from_env: ACTION_SECRET
       forward_client_headers: true
       timeout: 30
     permissions:
@@ -157,6 +208,9 @@ actions:
     definition:
       kind: synchronous
       handler: '{{ACTIONS_URL}}/rpc/manageQueryRewriteRule'
+      headers:
+        - name: x-hasura-action-secret
+          value_from_env: ACTION_SECRET
       forward_client_headers: true
       timeout: 30
     permissions:
@@ -165,6 +219,9 @@ actions:
     definition:
       kind: synchronous
       handler: '{{ACTIONS_URL}}/rpc/updateMemberProperties'
+      headers:
+        - name: x-hasura-action-secret
+          value_from_env: ACTION_SECRET
       forward_client_headers: true
       timeout: 30
     permissions:
@@ -173,6 +230,9 @@ actions:
     definition:
       kind: synchronous
       handler: '{{ACTIONS_URL}}/rpc/updateTeamProperties'
+      headers:
+        - name: x-hasura-action-secret
+          value_from_env: ACTION_SECRET
       forward_client_headers: true
       timeout: 30
     permissions:
@@ -181,6 +241,9 @@ actions:
     definition:
       kind: synchronous
       handler: '{{ACTIONS_URL}}/rpc/copyDatasource'
+      headers:
+        - name: x-hasura-action-secret
+          value_from_env: ACTION_SECRET
       forward_client_headers: true
       # Copy fans out to fetch + recreate datasource configs and may
       # backfill schemas; budget enough headroom for the slowest path.
@@ -191,6 +254,9 @@ actions:
     definition:
       kind: synchronous
       handler: '{{ACTIONS_URL}}/rpc/provision_default_datasources'
+      headers:
+        - name: x-hasura-action-secret
+          value_from_env: ACTION_SECRET
       forward_client_headers: true
       timeout: 120
     permissions:
@@ -199,6 +265,9 @@ actions:
     definition:
       kind: synchronous
       handler: '{{ACTIONS_URL}}/rpc/send_test_alert'
+      headers:
+        - name: x-hasura-action-secret
+          value_from_env: ACTION_SECRET
       forward_client_headers: true
       timeout: 30
     permissions:
