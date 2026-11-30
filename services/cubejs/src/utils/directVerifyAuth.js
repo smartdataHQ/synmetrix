@@ -9,8 +9,7 @@ import {
   provisionUserFromWorkOS,
   provisionUserFromFraiOS,
 } from "./dataSourceHelpers.js";
-
-const { JWT_KEY, JWT_ALGORITHM } = process.env;
+import { extractTokenPartition } from "./partitionScope.js";
 
 /**
  * Shared direct-verify entry point for branch-scoped Model-Management routes.
@@ -27,7 +26,7 @@ const { JWT_KEY, JWT_ALGORITHM } = process.env;
  * @param {import('express').Request} req
  * @returns {Promise<{token:string, payload:object, tokenType:string, userId:string} | {error:{status:number, code:string, message:string}}>}
  */
-export async function verifyAndProvision(req) {
+export async function verifyAndProvision(req, { requirePartition = true } = {}) {
   const authHeader = req.headers?.authorization;
   if (!authHeader) {
     return {
@@ -69,11 +68,29 @@ export async function verifyAndProvision(req) {
   try {
     if (tokenType === "workos") {
       const payload = await verifyWorkOSToken(token);
+      if (requirePartition && !extractTokenPartition(payload)) {
+        return {
+          error: {
+            status: 403,
+            code: "auth_invalid",
+            message: "Partition claim required",
+          },
+        };
+      }
       const userId = await provisionUserFromWorkOS(payload);
       return { token, payload, tokenType, userId };
     }
     if (tokenType === "fraios") {
       const payload = await verifyFraiOSToken(token);
+      if (requirePartition && !extractTokenPartition(payload)) {
+        return {
+          error: {
+            status: 403,
+            code: "auth_invalid",
+            message: "Partition claim required",
+          },
+        };
+      }
       const userId = await provisionUserFromFraiOS(payload);
       return { token, payload, tokenType, userId };
     }
@@ -81,11 +98,16 @@ export async function verifyAndProvision(req) {
     // Management routes honour the same tokens already used by catalog +
     // discovery endpoints (FR-015). No provisioning needed; the token is
     // already scoped to an existing user.
+    const {
+      JWT_KEY,
+      JWT_ALGORITHM = "HS256",
+      JWT_CLAIMS_NAMESPACE = "hasura",
+    } = process.env;
     const payload = jwt.verify(token, JWT_KEY, {
-      algorithms: [JWT_ALGORITHM || "HS256"],
+      algorithms: [JWT_ALGORITHM],
     });
-    const userId =
-      payload?.hasura?.["x-hasura-user-id"] || payload?.sub;
+    const nsClaims = payload?.[JWT_CLAIMS_NAMESPACE] || payload?.hasura;
+    const userId = nsClaims?.["x-hasura-user-id"] || payload?.sub;
     if (!userId) {
       return {
         error: {

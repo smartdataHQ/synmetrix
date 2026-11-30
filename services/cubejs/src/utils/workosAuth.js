@@ -50,8 +50,9 @@ export function detectTokenType(token) {
   try {
     const header = jose.decodeProtectedHeader(token);
     if (header.alg === "RS256") return "workos";
+    if (header.alg === "ES256") return "fraios";
 
-    // HS256 (hosted) or ES256 (on-prem site authority) — distinguish FraiOS from Hasura by payload claims
+    // HS256 (hosted) — distinguish fraiOS from Hasura by payload claims
     const parts = token.split(".");
     if (parts.length === 3) {
       const payload = JSON.parse(

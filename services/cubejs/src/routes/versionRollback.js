@@ -38,7 +38,7 @@ export default async function versionRollback(req, res, cubejs) {
       verified.error.message
     );
   }
-  const { payload, userId } = verified;
+  const { payload, tokenType, userId } = verified;
 
   const { branchId, toVersionId } = req.body || {};
   if (!branchId || !toVersionId) {
@@ -59,6 +59,29 @@ export default async function versionRollback(req, res, cubejs) {
       "Target version not found"
     );
   }
+
+  const user = await findUser({ userId, includeModelCode: false });
+  const allowed = await authorizeTeamWrite(res, {
+    user,
+    tokenType,
+    payload,
+    partition: payload.partition,
+    teamId: meta.teamId,
+    code: ErrorCode.ROLLBACK_BLOCKED_AUTHORIZATION,
+    audit: (outcome, errorCode, auditPayload) =>
+      writeAuditLog({
+        action: "version_rollback",
+        userId,
+        datasourceId: meta.datasourceId,
+        branchId,
+        targetId: toVersionId,
+        outcome,
+        errorCode,
+        payload: auditPayload,
+      }),
+  });
+  if (!allowed) return;
+
   if (meta.branchId !== branchId) {
     await writeAuditLog({
       action: "version_rollback",
@@ -78,29 +101,11 @@ export default async function versionRollback(req, res, cubejs) {
     );
   }
 
-  const user = await findUser({ userId, includeModelCode: false });
-  const allowed = await authorizeTeamWrite(res, {
-    user,
-    partition: payload.partition,
-    teamId: meta.teamId,
-    code: ErrorCode.ROLLBACK_BLOCKED_AUTHORIZATION,
-    audit: (outcome, errorCode, auditPayload) =>
-      writeAuditLog({
-        action: "version_rollback",
-        userId,
-        datasourceId: meta.datasourceId,
-        branchId,
-        targetId: toVersionId,
-        outcome,
-        errorCode,
-        payload: auditPayload,
-      }),
-  });
-  if (!allowed) return;
-
   let hasuraToken;
   try {
-    hasuraToken = await hasuraTokenForUser(userId);
+    hasuraToken = await hasuraTokenForUser(userId, {
+      partition: payload?.partition ?? null,
+    });
   } catch {
     return respondError(
       res,

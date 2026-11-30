@@ -280,6 +280,8 @@ export async function authenticateSiteMcpRequest(req, opts = {}) {
 
   const accountId = payload.accountId;
   const userId = payload.userId || payload.sub;
+  const partition =
+    typeof payload.partition === "string" ? payload.partition.trim() : "";
   if (!accountId || !userId) {
     return {
       ok: false,
@@ -292,6 +294,14 @@ export async function authenticateSiteMcpRequest(req, opts = {}) {
         error: "invalid_token",
         errorDescription: "Missing accountId or userId claim",
       }),
+    };
+  }
+  if (!partition) {
+    return {
+      ok: false,
+      status: 403,
+      code: -32003,
+      message: "Forbidden: Token is missing required partition claim",
     };
   }
 
@@ -346,7 +356,7 @@ export async function authenticateSiteMcpRequest(req, opts = {}) {
       userId: String(userId),
       email: payload.email || null,
       accountId: String(accountId),
-      partition: payload.partition || null,
+      partition,
       siteId: payload.siteId || null,
       provider: payload.provider,
       oauthClientId: payload.oauthClientId || null,

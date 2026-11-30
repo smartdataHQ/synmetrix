@@ -11,7 +11,7 @@ import { fetchPublishedTemplate } from "../utils/smart-generation/templateResolv
  * is seeded into every tenant's models; no tenant data is exposed).
  */
 export default async (req, res) => {
-  const auth = await verifyAndProvision(req);
+  const auth = await verifyAndProvision(req, { requirePartition: false });
   if (auth.error) {
     return res.status(auth.error.status).json(auth.error);
   }

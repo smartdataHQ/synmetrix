@@ -182,6 +182,12 @@ describe("On-prem Semantic Layer /mcp/v1/manage", () => {
 
     const wrongScope = await signEs256Token({ scope: "mcp:manage:evals" });
     assert.equal((await rpc("tools/list", {}, { token: wrongScope })).status, 403);
+
+    const missingPartition = await signEs256Token({ partition: undefined });
+    assert.equal((await rpc("tools/list", {}, { token: missingPartition })).status, 403);
+
+    const blankPartition = await signEs256Token({ partition: "   " });
+    assert.equal((await rpc("tools/list", {}, { token: blankPartition })).status, 403);
   });
 
   it("lists all 4 Semantic Layer site tools with required why and narrows on ?mode=read", async () => {

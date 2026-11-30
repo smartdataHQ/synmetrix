@@ -478,7 +478,7 @@ export default async function reconcileTeam(req, res, cubejs) {
     });
   }
 
-  const verified = await verifyAndProvision(req);
+  const verified = await verifyAndProvision(req, { requirePartition: false });
   if (verified.error) {
     return res
       .status(verified.error.status || 403)

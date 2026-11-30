@@ -1,7 +1,10 @@
 import { verifyAndProvision } from "../utils/directVerifyAuth.js";
 import { emitModelEvent } from "../utils/eventEmitter.js";
 import { findUser } from "../utils/dataSourceHelpers.js";
-import { resolvePartitionTeamIds } from "./discover.js";
+import {
+  filterUserByPartition,
+  resolveActivePartition,
+} from "../utils/partitionScope.js";
 import { requireOwnerOrAdmin } from "../utils/requireOwnerOrAdmin.js";
 import defineUserScope from "../utils/defineUserScope.js";
 import { invalidateCompilerForBranch } from "../utils/compilerCacheInvalidator.js";
@@ -34,7 +37,7 @@ export default async function refreshCompiler(req, res, cubejs) {
       verified.error.message
     );
   }
-  const { payload, userId } = verified;
+  const { payload, tokenType, userId } = verified;
 
   const { branchId } = req.body || {};
   if (!branchId || typeof branchId !== "string") {
@@ -56,10 +59,38 @@ export default async function refreshCompiler(req, res, cubejs) {
     );
   }
 
-  const dataSource = user.dataSources.find((ds) =>
+  const partitionScope = resolveActivePartition({
+    members: user.members,
+    tokenType,
+    payload,
+  });
+  if (partitionScope.enforced && partitionScope.missingPartition) {
+    return respondError(
+      res,
+      403,
+      ErrorCode.REFRESH_UNAUTHORIZED,
+      "Partition claim required"
+    );
+  }
+
+  const scoped = filterUserByPartition(user, partitionScope);
+  const dataSource = scoped.dataSources.find((ds) =>
     (ds.branches || []).some((b) => b.id === branchId)
   );
   if (!dataSource) {
+    const existsOutsidePartition =
+      partitionScope.enforced &&
+      user.dataSources.some((ds) =>
+        (ds.branches || []).some((b) => b.id === branchId)
+      );
+    if (existsOutsidePartition) {
+      return respondError(
+        res,
+        403,
+        ErrorCode.REFRESH_UNAUTHORIZED,
+        "Caller's partition does not match the branch's team"
+      );
+    }
     return respondError(
       res,
       404,
@@ -68,20 +99,7 @@ export default async function refreshCompiler(req, res, cubejs) {
     );
   }
 
-  const partitionTeamIds = resolvePartitionTeamIds(
-    user.members,
-    payload.partition
-  );
-  if (partitionTeamIds && !partitionTeamIds.has(dataSource.team_id)) {
-    return respondError(
-      res,
-      403,
-      ErrorCode.REFRESH_UNAUTHORIZED,
-      "Caller's partition does not match the branch's team"
-    );
-  }
-
-  if (!requireOwnerOrAdmin(user, dataSource.team_id)) {
+  if (!requireOwnerOrAdmin(scoped, dataSource.team_id)) {
     return respondError(
       res,
       403,
@@ -93,8 +111,8 @@ export default async function refreshCompiler(req, res, cubejs) {
   let schemaVersion;
   try {
     const scope = defineUserScope(
-      user.dataSources,
-      user.members,
+      scoped.dataSources,
+      scoped.members,
       dataSource.id,
       branchId,
       undefined

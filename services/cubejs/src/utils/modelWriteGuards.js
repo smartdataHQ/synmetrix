@@ -2,9 +2,13 @@ import { verifyAndProvision } from "./directVerifyAuth.js";
 import { findUser } from "./dataSourceHelpers.js";
 import { fetchGraphQL } from "./graphql.js";
 import { requireOwnerOrAdmin } from "./requireOwnerOrAdmin.js";
-import { resolvePartitionTeamIds } from "../routes/discover.js";
 import { writeAuditLog } from "./auditWriter.js";
 import { ErrorCode, respondError } from "./errorCodes.js";
+import {
+  extractTokenPartition,
+  requiresPartitionIsolation,
+  resolveActivePartition,
+} from "./partitionScope.js";
 
 const RESOLVE_TARGET_QUERY = `
   query ResolveTargetDataschema($id: uuid!) {
@@ -40,11 +44,31 @@ const RESOLVE_TARGET_QUERY = `
  *          audit: (outcome:string, errorCode:string, payload:object) => Promise<unknown>}} args
  * @returns {Promise<boolean>}
  */
-export async function authorizeTeamWrite(res, { user, partition, teamId, code, audit }) {
-  const partitionTeamIds = resolvePartitionTeamIds(user.members, partition);
-  if (partitionTeamIds && !partitionTeamIds.has(teamId)) {
-    await audit("failure", code, { reason: "partition_mismatch" });
-    respondError(res, 403, code, "Caller's partition does not match the datasource's team");
+export async function authorizeTeamWrite(
+  res,
+  { user, tokenType = null, payload = null, partition, teamId, code, audit },
+) {
+  const effectivePayload =
+    payload ?? (partition !== undefined ? { partition } : null);
+  const partitionScope = resolveActivePartition({
+    members: user?.members || [],
+    tokenType,
+    payload: effectivePayload,
+  });
+  if (partitionScope.enforced && !partitionScope.teamIds.has(teamId)) {
+    await audit("failure", code, {
+      reason: partitionScope.missingPartition
+        ? "missing_partition"
+        : "partition_mismatch",
+    });
+    respondError(
+      res,
+      403,
+      code,
+      partitionScope.missingPartition
+        ? "Partition claim required"
+        : "Caller's partition does not match the datasource's team",
+    );
     return false;
   }
   if (!requireOwnerOrAdmin(user, teamId)) {
@@ -82,7 +106,20 @@ export async function resolveMutableDataschema(req, res, { action, codes }) {
     );
     return null;
   }
-  const { payload, userId } = verified;
+  const { payload, tokenType, userId } = verified;
+
+  if (
+    requiresPartitionIsolation({ tokenType, payload }) &&
+    !extractTokenPartition(payload)
+  ) {
+    respondError(
+      res,
+      403,
+      codes.authorization,
+      "Partition claim required",
+    );
+    return null;
+  }
 
   const dataschemaId = req.params?.dataschemaId;
   if (!dataschemaId || typeof dataschemaId !== "string") {
@@ -141,6 +178,8 @@ export async function resolveMutableDataschema(req, res, { action, codes }) {
   const user = await findUser({ userId, includeModelCode: false });
   const allowed = await authorizeTeamWrite(res, {
     user,
+    tokenType,
+    payload,
     partition: payload.partition,
     teamId,
     code: codes.authorization,

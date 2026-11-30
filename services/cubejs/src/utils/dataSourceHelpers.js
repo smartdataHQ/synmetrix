@@ -308,11 +308,19 @@ export const authorizeBranchAccess = async ({
   dataSourceId,
   branchId,
   readOnly = false,
+  allowedTeamIds = null,
 }) => {
+  const teamFilter =
+    allowedTeamIds instanceof Set
+      ? allowedTeamIds
+      : Array.isArray(allowedTeamIds)
+        ? new Set(allowedTeamIds)
+        : null;
   const lookup = (user) =>
     user?.dataSources?.find(
       (ds) =>
         ds.id === dataSourceId &&
+        (!teamFilter || teamFilter.has(ds.team_id)) &&
         (ds.branches || []).some((b) => b.id === branchId)
     );
 

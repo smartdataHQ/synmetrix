@@ -12,6 +12,11 @@ import {
 } from "../utils/dataSourceHelpers.js";
 import { compileMetaForBranch } from "../utils/metaForBranch.js";
 import { extractCubes } from "./discover.js";
+import {
+  extractTokenPartition,
+  filterUserByPartition,
+  resolveActivePartition,
+} from "../utils/partitionScope.js";
 
 function getRequestId(req) {
   return (
@@ -177,14 +182,20 @@ export default async function metaAll(req, res, cubejs) {
 
     if (tokenType === "workos") {
       payload = await verifyWorkOSToken(token);
+      if (!extractTokenPartition(payload)) {
+        return res.status(403).json({ error: "Partition claim required" });
+      }
       userId = await provisionUserFromWorkOS(payload);
     } else if (tokenType === "fraios") {
       payload = await verifyFraiOSToken(token);
+      if (!extractTokenPartition(payload)) {
+        return res.status(403).json({ error: "Partition claim required" });
+      }
       userId = await provisionUserFromFraiOS(payload);
     } else {
       return res
         .status(403)
-        .json({ error: "WorkOS or FraiOS token required" });
+        .json({ error: "WorkOS or fraiOS token required" });
     }
 
     const user = await findUserWithModelCode(userId);
@@ -192,32 +203,24 @@ export default async function metaAll(req, res, cubejs) {
       return res.json({ datasources: [] });
     }
 
-    // Scope to the partition's team. A team matches the JWT partition if
-    // `team.name === partition` (canonical, set at team-creation by
-    // deriveTeamName) OR `team.settings.partition === partition` (soft
-    // setting). Either is sufficient — see route docstring for why both.
-    const partition = payload.partition;
-    const partitionTeamIds = new Set(
-      (user.members || [])
-        .filter((m) => {
-          const t = m?.team;
-          if (!t) return false;
-          if (!partition) return false;
-          return (
-            t.name === partition || t.settings?.partition === partition
-          );
-        })
-        .map((m) => m.team_id)
-    );
-    const filtered = partition
-      ? user.dataSources.filter((ds) => partitionTeamIds.has(ds.team_id))
-      : user.dataSources;
+    // Scope strictly to the active partition's team(s) (fail closed — never
+    // falls back to all user.dataSources when partition is absent or unmatched).
+    const partitionScope = resolveActivePartition({
+      members: user.members,
+      tokenType,
+      payload,
+    });
+    if (partitionScope.missingPartition) {
+      return res.status(403).json({ error: "Partition claim required" });
+    }
+    const scoped = filterUserByPartition(user, partitionScope);
+    const filtered = scoped.dataSources;
 
     const apiGateway = cubejs.apiGateway();
 
     const settled = await Promise.allSettled(
       filtered.map((ds) =>
-        metaForDatasource(apiGateway, req, userId, token, ds, user.members)
+        metaForDatasource(apiGateway, req, userId, token, ds, scoped.members)
       )
     );
 

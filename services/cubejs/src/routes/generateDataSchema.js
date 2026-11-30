@@ -114,7 +114,12 @@ export default async (req, res, cubejs) => {
     format = "yaml",
   } = req.body || {};
 
-  const denied = await authorizeBranchAccess({ userId, dataSourceId, branchId });
+  const denied = await authorizeBranchAccess({
+    userId,
+    dataSourceId,
+    branchId,
+    allowedTeamIds: securityContext?.allowedTeamIds ?? null,
+  });
   if (denied) {
     return res
       .status(denied.status)

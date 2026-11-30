@@ -1,6 +1,9 @@
 import YAML from "yaml";
 
-import { findDataSchemas } from "../utils/dataSourceHelpers.js";
+import {
+  authorizeBranchAccess,
+  findDataSchemas,
+} from "../utils/dataSourceHelpers.js";
 import { profileTable } from "../utils/smart-generation/profiler.js";
 import { detectPrimaryKeys } from "../utils/smart-generation/primaryKeyDetector.js";
 import { createProgressEmitter } from "../utils/smart-generation/progressEmitter.js";
@@ -143,6 +146,24 @@ export default async (req, res, cubejs) => {
       message:
         "Profile filters must be arrays; invalid scope cannot be ignored.",
     });
+  }
+
+  // Verify caller-supplied branchId belongs to the authorized datasource &
+  // active partition before profiling or looking up existing models via
+  // admin-secret Hasura queries.
+  if (branchId) {
+    const denied = await authorizeBranchAccess({
+      userId: securityContext?.userId,
+      dataSourceId: securityContext?.userScope?.dataSource?.dataSourceId,
+      branchId,
+      readOnly: true,
+      allowedTeamIds: securityContext?.allowedTeamIds ?? null,
+    });
+    if (denied) {
+      return res
+        .status(denied.status)
+        .json({ code: denied.code, message: denied.message });
+    }
   }
 
   let driver;
