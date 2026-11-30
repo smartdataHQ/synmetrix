@@ -911,7 +911,14 @@ export async function profileTable(driver, schema, table, options = {}) {
           }
         }
       }
-    } catch (e) { /* give up */ }
+    } catch (e) {
+      // Both the profile and the plain count failed. With filters that is a query error (a bad
+      // filter value, a type mismatch), not "no rows match the applied filters": report it.
+      if (normalizedFilters.length > 0) {
+        throw new Error(`Table profile failed: ${e.message}`);
+      }
+      console.warn(`[profiler] Row count failed: ${e.message}`);
+    }
   }
 
   tracker.markStepTime(); // Pass 1 complete
