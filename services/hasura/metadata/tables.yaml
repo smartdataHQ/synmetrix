@@ -1436,7 +1436,7 @@
     - role: user
       permission:
         check:
-          _or:
+          _and:
             - user_id:
                 _eq: X-Hasura-User-Id
             - datasource:

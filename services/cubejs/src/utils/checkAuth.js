@@ -12,6 +12,7 @@ import { loadRules } from "./queryRewrite.js";
 import {
   extractTokenPartition,
   filterUserByPartition,
+  isReadOnlyMcpToken,
   resolveActivePartition,
 } from "./partitionScope.js";
 
@@ -193,6 +194,7 @@ const checkAuth = async (req) => {
     userId,
     userScope,
     tokenPayload,
+    readOnlyMcp: isReadOnlyMcpToken(verifiedPayload),
     allowedTeamIds: partitionScope.enforced ? [...partitionScope.teamIds] : null,
     queryRules: await rulesRead,
   };

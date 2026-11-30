@@ -1,5 +1,6 @@
 import { describe, it, mock, before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import http from "node:http";
 import express from "express";
 import { SignJWT } from "jose";
@@ -121,7 +122,7 @@ const memberB = {
 
 let activeUserMembers = [memberA, memberB];
 
-const fetchGraphQLMock = mock.fn(async (query, variables = {}) => {
+const defaultFetchGraphQLImpl = async (query, variables = {}) => {
   if (query.includes("members(where: {user_id:")) {
     return { data: { members: activeUserMembers } };
   }
@@ -144,18 +145,28 @@ const fetchGraphQLMock = mock.fn(async (query, variables = {}) => {
     };
   }
   return { data: {} };
-});
+};
+
+const fetchGraphQLMock = mock.fn(defaultFetchGraphQLImpl);
 
 mock.module("../../utils/graphql.js", {
   namedExports: { fetchGraphQL: fetchGraphQLMock },
 });
 
 const { default: createHasuraProxy } = await import("../hasuraProxy.js");
-const { mintHasuraToken } = await import("../../utils/mintHasuraToken.js");
+const { mintHasuraToken, hasuraTokenForUser } = await import(
+  "../../utils/mintHasuraToken.js"
+);
 const { invalidateWorkosSubCache } = await import(
   "../../utils/dataSourceHelpers.js"
 );
 const { mintedTokenCache } = await import("../../utils/mintedTokenCache.js");
+const {
+  OWNERSHIP_QUERIES,
+  defaultLookupRecordOwnership,
+  enforceGraphQLPartition,
+  GraphQLPartitionError,
+} = await import("../../utils/graphqlPartitionGuard.js");
 
 async function signFraiOS(claims) {
   return new SignJWT(claims)
@@ -244,6 +255,7 @@ describe("Hasura proxy (/v1/graphql) active-account partition isolation", () => 
   });
 
   beforeEach(() => {
+    fetchGraphQLMock.mock.mockImplementation(defaultFetchGraphQLImpl);
     activeUserMembers = [memberA, memberB];
     forwardedRequests = [];
     forwardedWsUpgrades = [];
@@ -1309,5 +1321,648 @@ describe("Hasura proxy (/v1/graphql) active-account partition isolation", () => 
     );
     assert.equal(okRes.status, 200);
     assert.equal(forwardedRequests.length, 1);
+  });
+
+  // -------------------------------------------------------------------------
+  // Residual Hardening R-H1: Nginx route regex + /v1/ws & /v1/graphql/ parity
+  // -------------------------------------------------------------------------
+  it("routes /v1/graphql, /v1/graphql/, and /v1/ws to $upstream_cubejs and blocks /v1beta1/relay in nginx default.conf.template", () => {
+    const confPath = new URL(
+      "../../../../client/nginx/default.conf.template",
+      import.meta.url,
+    );
+    const conf = fs.readFileSync(confPath, "utf8");
+
+    // Extract top-level location blocks inside server { ... } in file order
+    const locationRe = /location\s+(=\s+|~\s+)?([^\s{]+)\s*\{([^}]*)\}/g;
+    const locations = [];
+    let m;
+    while ((m = locationRe.exec(conf)) !== null) {
+      locations.push({
+        modifier: (m[1] || "").trim(),
+        pattern: m[2],
+        body: m[3],
+      });
+    }
+
+    // Emulate Nginx location matching: exact `=` first, then first regex `~` in file order
+    const resolveNginxLocation = (uri) => {
+      for (const loc of locations) {
+        if (loc.modifier === "=" && loc.pattern === uri) return loc;
+      }
+      for (const loc of locations) {
+        if (loc.modifier === "~" && new RegExp(loc.pattern).test(uri)) return loc;
+      }
+      return locations.find((l) => l.modifier === "" && l.pattern === "/");
+    };
+
+    for (const p of [
+      "/v1/graphql",
+      "/v1/graphql/",
+      "/v1/graphql/extra",
+      "/v1/ws",
+      "/v1/ws/",
+      "/v1/ws/extra",
+    ]) {
+      const matched = resolveNginxLocation(p);
+      assert.ok(matched, `Expected Nginx location match for ${p}`);
+      assert.match(
+        matched.body,
+        /proxy_pass\s+http:\/\/\$upstream_cubejs;/,
+        `Expected ${p} to route to $upstream_cubejs`,
+      );
+      assert.match(matched.body, /proxy_set_header\s+Upgrade\s+\$http_upgrade;/);
+      assert.match(matched.body, /proxy_set_header\s+Connection\s+"Upgrade";/);
+    }
+
+    for (const p of ["/v1beta1/relay", "/v1beta1/relay/", "/v1beta1/relay/sub"]) {
+      const matched = resolveNginxLocation(p);
+      assert.ok(matched, `Expected Nginx location match for ${p}`);
+      assert.match(
+        matched.body,
+        /return\s+404;/,
+        `Expected ${p} to be blocked with 404 before ^/v1 fallback`,
+      );
+      assert.doesNotMatch(matched.body, /\$upstream_hasura/);
+    }
+
+    // Non-GraphQL Hasura endpoints still fall through to $upstream_hasura
+    for (const p of ["/v1/metadata", "/v1/query"]) {
+      const matched = resolveNginxLocation(p);
+      assert.match(matched.body, /proxy_pass\s+http:\/\/\$upstream_hasura;/);
+    }
+  });
+
+  it("enforces identical HTTP & WebSocket partition guards on /v1/graphql/, /v1/ws, and /v1/ws/", async () => {
+    const attemptWsUpgrade = (port, path, headers = {}) =>
+      new Promise((resolve, reject) => {
+        const req = http.request({
+          hostname: "127.0.0.1",
+          port,
+          path,
+          method: "GET",
+          headers: {
+            Connection: "Upgrade",
+            Upgrade: "websocket",
+            "Sec-WebSocket-Key": "dGhlIHNhbXBsZSBub25jZQ==",
+            "Sec-WebSocket-Version": "13",
+            ...headers,
+          },
+        });
+        req.on("upgrade", (res, socket) => {
+          socket.destroy();
+          resolve({ status: res.statusCode, upgraded: true });
+        });
+        req.on("response", (res) => {
+          res.resume();
+          res.on("end", () => resolve({ status: res.statusCode, upgraded: false }));
+        });
+        req.on("error", reject);
+        req.end();
+      });
+
+    const fraiosToken = await signFraiOS({
+      userId: "fraios-multi",
+      email: "multi@example.com",
+      accountId: "acc-org-a",
+      partition: "org-a",
+    });
+    const fakeWorkosToken = `${Buffer.from(JSON.stringify({ alg: "RS256", typ: "JWT" })).toString("base64url")}.${Buffer.from(JSON.stringify({ sub: "workos-multi", partition: "org-a" })).toString("base64url")}.sig`;
+    const pinnedHasura = await mintHasuraToken(USER_MULTI, { partition: "org-a" });
+    const nativeHasura = await mintHasuraToken(USER_ORG_A_ONLY);
+
+    // HTTP POST /v1/graphql/ and /v1/ws reject cross-partition targets (403)
+    for (const path of ["/v1/graphql/", "/v1/ws", "/v1/ws/"]) {
+      const res = await fetch(`${proxyUrl}${path}`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${fraiosToken}`,
+        },
+        body: JSON.stringify({
+          query: `query ($id: uuid!) { datasources_by_pk(id: $id) { id } }`,
+          variables: { id: DS_B },
+        }),
+      });
+      assert.equal(res.status, 403, `Expected 403 on POST ${path} targeting Org B`);
+    }
+    assert.equal(forwardedRequests.length, 0);
+
+    // HTTP POST /v1/graphql/ for Org A normalizes cleanly to /v1/graphql
+    const okSlash = await fetch(`${proxyUrl}/v1/graphql/`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${fraiosToken}`,
+      },
+      body: JSON.stringify({ query: `query { teams { id } }` }),
+    });
+    assert.equal(okSlash.status, 200);
+    assert.equal(forwardedRequests.length, 1);
+
+    // WebSocket upgrades on /v1/graphql/, /v1/ws, /v1/ws/ reject partition-scoped & unauth identically
+    const proxyPort = proxyServer.address().port;
+    const wsPaths = [
+      "/v1/graphql/",
+      "/v1/graphql/?bypass=1",
+      "/v1/ws",
+      "/v1/ws/",
+      "/v1/ws?bypass=1",
+    ];
+    for (const p of wsPaths) {
+      assert.equal(
+        (await attemptWsUpgrade(proxyPort, p, { Authorization: `Bearer ${fraiosToken}` })).status,
+        403,
+        `FraiOS WS must be 403 on ${p}`,
+      );
+      assert.equal(
+        (await attemptWsUpgrade(proxyPort, p, { Authorization: `Bearer ${fakeWorkosToken}` })).status,
+        403,
+        `WorkOS WS must be 403 on ${p}`,
+      );
+      assert.equal(
+        (await attemptWsUpgrade(proxyPort, p, { Authorization: `Bearer ${pinnedHasura}` })).status,
+        403,
+        `Partition-pinned Hasura WS must be 403 on ${p}`,
+      );
+      assert.equal(
+        (await attemptWsUpgrade(proxyPort, p, { Authorization: "Bearer malformed" })).status,
+        401,
+        `Malformed auth WS must be 401 on ${p}`,
+      );
+      assert.equal(
+        (await attemptWsUpgrade(proxyPort, p)).status,
+        403,
+        `Unauthenticated WS must be 403 on ${p}`,
+      );
+    }
+    assert.equal(forwardedWsUpgrades.length, 0);
+
+    // Verified unscoped native Hasura UI token succeeds on /v1/ws/ and /v1/graphql/ and strips trailing slash + x-hasura-*
+    const okWs = await attemptWsUpgrade(proxyPort, "/v1/ws/", {
+      Authorization: `Bearer ${nativeHasura}`,
+      "x-hasura-admin-secret": "spoofed",
+    });
+    assert.equal(okWs.upgraded, true);
+    assert.equal(okWs.status, 101);
+    assert.equal(forwardedWsUpgrades.length, 1);
+    assert.equal(forwardedWsUpgrades[0].url, "/v1/ws");
+    assert.equal(forwardedWsUpgrades[0].headers["x-hasura-admin-secret"], undefined);
+  });
+
+  // -------------------------------------------------------------------------
+  // LOW #12: manage_query_rewrite_rule 403 & update_users_many "users:self"
+  // -------------------------------------------------------------------------
+  it("BLOCKS manage_query_rewrite_rule under partition-scoped tokens while permitting legacy unscoped Hasura token", async () => {
+    const fraiosToken = await signFraiOS({
+      userId: "fraios-multi",
+      email: "multi@example.com",
+      accountId: "acc-org-a",
+      partition: "org-a",
+    });
+    const pinnedHasura = await mintHasuraToken(USER_MULTI, { partition: "org-a" });
+    const nativeHasura = await mintHasuraToken(USER_ORG_A_ONLY);
+
+    const mutation = {
+      query: `mutation {
+        manage_query_rewrite_rule(
+          action: "create",
+          cube_name: "Orders",
+          dimension: "org_id",
+          property_source: "team",
+          property_key: "org_id"
+        ) { success rule_id }
+      }`,
+    };
+
+    assert.equal((await gqlPost(mutation, fraiosToken)).status, 403);
+    assert.equal((await gqlPost(mutation, pinnedHasura)).status, 403);
+    assert.equal(forwardedRequests.length, 0);
+
+    // Unscoped native Hasura token (portal admin UI) still passes through
+    assert.equal((await gqlPost(mutation, nativeHasura)).status, 200);
+    assert.equal(forwardedRequests.length, 1);
+  });
+
+  it("enforces users:self on update_users_many and blocks sharing $where between users reads and update_users_many", async () => {
+    const token = await signFraiOS({
+      userId: "fraios-multi",
+      email: "multi@example.com",
+      accountId: "acc-org-a",
+      partition: "org-a",
+    });
+
+    // Sharing $w between users(...) read filter ("users") and update_users_many ("users:self") -> 403!
+    const sharedEvil = await gqlPost(
+      {
+        query: `mutation ($w: users_bool_exp!) {
+          update_teams(where: {}, _set: {}) { returning { members { user { id } } } }
+          update_users_many(updates: [{ where: $w, _set: { display_name: "pwned" } }]) {
+            returning { id members { team { members { user { id } } } } }
+          }
+          a: update_users_many(updates: [{ where: $w, _set: { display_name: "pwned" } }]) { affected_rows }
+        }`,
+        variables: { w: {} },
+      },
+      token,
+    );
+    // Sharing $w between two update_users_many calls uses "users:self" consistently -> allowed & strictly self-scoped!
+    assert.equal(sharedEvil.status, 200);
+    assert.deepEqual(forwardedRequests[0].body.variables.w, {
+      id: { _eq: USER_MULTI },
+    });
+
+    forwardedRequests = [];
+    // Sharing $w between a nested `users(where: $w)` (table "users") and `update_users_many(updates: [{ where: $w }])` ("users:self") -> 403!
+    const crossTableShare = await gqlPost(
+      {
+        query: `mutation ($w: users_bool_exp!) {
+          update_teams(where: {}, _set: {}) {
+            returning {
+              users(where: $w) { id }
+            }
+          }
+          update_users_many(updates: [{ where: $w, _set: { display_name: "pwned" } }]) {
+            affected_rows
+          }
+        }`,
+        variables: { w: { display_name: { _ilike: "%" } } },
+      },
+      token,
+    );
+    assert.equal(crossTableShare.status, 403);
+    assert.equal(forwardedRequests.length, 0);
+
+    // Sharing $w between update_users and update_users_many (both "users:self") -> allowed & self-scoped
+    const selfShare = await gqlPost(
+      {
+        query: `mutation ($w: users_bool_exp!) {
+          update_users(where: $w, _set: { display_name: "Me" }) { affected_rows }
+          update_users_many(updates: [{ where: $w, _set: { display_name: "Me2" } }]) { affected_rows }
+        }`,
+        variables: { w: { display_name: { _neq: "" } } },
+      },
+      token,
+    );
+    assert.equal(selfShare.status, 200);
+    assert.deepEqual(forwardedRequests[0].body.variables.w, {
+      _and: [{ id: { _eq: USER_MULTI } }, { display_name: { _neq: "" } }],
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  // P0/P1: Multi-partition hasuraTokenForUser cache isolation & invalidate(userId)
+  // -------------------------------------------------------------------------
+  it("isolates hasuraTokenForUser cache per partition without invalidateAll() and evicts all user partitions on invalidate(userId)", async () => {
+    // Do NOT call mintedTokenCache.invalidateAll() between partition calls!
+    const tokA = await hasuraTokenForUser(USER_MULTI, { partition: "org-a" });
+    const tokB = await hasuraTokenForUser(USER_MULTI, { partition: "org-b" });
+    const tokUnscoped = await hasuraTokenForUser(USER_MULTI);
+    const tokOtherUser = await hasuraTokenForUser(USER_ORG_A_ONLY, {
+      partition: "org-a",
+    });
+
+    assert.notEqual(tokA, tokB, "org-a and org-b must receive distinct JWTs");
+    assert.notEqual(tokA, tokUnscoped);
+    assert.notEqual(tokB, tokUnscoped);
+
+    const decodedA = jwt.verify(tokA, TEST_JWT_KEY, { algorithms: ["HS256"] });
+    const decodedB = jwt.verify(tokB, TEST_JWT_KEY, { algorithms: ["HS256"] });
+    const decodedUnscoped = jwt.verify(tokUnscoped, TEST_JWT_KEY, {
+      algorithms: ["HS256"],
+    });
+    assert.equal(decodedA.hasura["x-hasura-partition"], "org-a");
+    assert.equal(decodedB.hasura["x-hasura-partition"], "org-b");
+    assert.equal(decodedUnscoped.hasura["x-hasura-partition"], undefined);
+
+    // Subsequent call for org-a returns cached token
+    assert.equal(
+      await hasuraTokenForUser(USER_MULTI, { partition: "org-a" }),
+      tokA,
+    );
+    assert.equal(
+      await hasuraTokenForUser(USER_MULTI, { partition: "org-b" }),
+      tokB,
+    );
+
+    // mintedTokenCache.invalidate(USER_MULTI) evicts ALL partitions + unscoped for USER_MULTI
+    mintedTokenCache.invalidate(USER_MULTI);
+    assert.equal(mintedTokenCache.get(`${USER_MULTI}::org-a`), null);
+    assert.equal(mintedTokenCache.get(`${USER_MULTI}::org-b`), null);
+    assert.equal(mintedTokenCache.get(USER_MULTI), null);
+    // Other user's partition-scoped token remains untouched
+    assert.equal(
+      mintedTokenCache.get(`${USER_ORG_A_ONLY}::org-a`),
+      tokOtherUser,
+    );
+  });
+
+  // -------------------------------------------------------------------------
+  // P0/P1: defaultLookupRecordOwnership & OWNERSHIP_QUERIES + fail-closed on errors
+  // -------------------------------------------------------------------------
+  it("validates every OWNERSHIP_QUERIES entry and fails closed on GraphQL errors or unsupported tables", async () => {
+    const sampleRows = {
+      versions: { versions_by_pk: { id: VER_A, branch: { datasource: { team_id: TEAM_A } } } },
+      dataschemas: { dataschemas_by_pk: { id: FILE_A, datasource: { team_id: TEAM_A } } },
+      request_logs: { request_logs_by_pk: { id: LOG_A, datasource: { team_id: TEAM_A } } },
+      request_event_logs: { request_event_logs_by_pk: { id: EVLOG_A, request_log: { datasource: { team_id: TEAM_A } } } },
+      sql_credentials: { sql_credentials_by_pk: { id: CRED_A, datasource: { team_id: TEAM_A } } },
+      access_lists: { access_lists_by_pk: { id: AL_A, team_id: TEAM_A } },
+      members: { members_by_pk: { id: MEM_A, team_id: TEAM_A } },
+      member_roles: { member_roles_by_pk: { id: MR_A, member: { team_id: TEAM_A } } },
+      explorations: { explorations_by_pk: { id: EXP_A, datasource: { team_id: TEAM_A } } },
+      dashboards: { dashboards_by_pk: { id: DASH_A, team_id: TEAM_A } },
+      pinned_items: { pinned_items_by_pk: { id: PIN_A, dashboard: { team_id: TEAM_A } } },
+      alerts: { alerts_by_pk: { id: ALERT_A, team_id: TEAM_A } },
+      reports: { reports_by_pk: { id: REP_A, team_id: TEAM_A } },
+      users: { users_by_pk: { id: USER_MULTI, members: [{ team_id: TEAM_A }, { team_id: TEAM_B }] } },
+      auth_accounts: { auth_accounts_by_pk: { id: "acc-1", user_id: USER_MULTI, user: { members: [{ team_id: TEAM_A }] } } },
+      datasources: { datasources_by_pk: { id: DS_A, team_id: TEAM_A } },
+      branches: { branches_by_pk: { id: BR_A, datasource: { team_id: TEAM_A } } },
+      teams: { teams_by_pk: { id: TEAM_A } },
+    };
+
+    const allTables = Object.keys(OWNERSHIP_QUERIES);
+    assert.deepEqual(
+      [...allTables].sort(),
+      Object.keys(sampleRows).sort(),
+      "All OWNERSHIP_QUERIES tables must be covered",
+    );
+
+    try {
+      for (const table of allTables) {
+        const spec = OWNERSHIP_QUERIES[table];
+        // Valid GraphQL syntax
+        assert.doesNotThrow(() => parse(spec.query), `Invalid GraphQL in OWNERSHIP_QUERIES.${table}`);
+
+        // Existing row extraction via defaultLookupRecordOwnership
+        fetchGraphQLMock.mock.mockImplementation(async () => ({
+          data: sampleRows[table],
+        }));
+        const found = await defaultLookupRecordOwnership(table, "00000000-0000-4000-8000-000000000001");
+        assert.equal(found.exists, true, `${table} should report exists: true`);
+        assert.ok(found.teamIds.includes(TEAM_A), `${table} should include TEAM_A`);
+        if (table === "users" || table === "auth_accounts") {
+          assert.equal(found.userId, USER_MULTI, `${table} should extract userId`);
+        }
+
+        // Missing row extraction
+        const nullKey = Object.keys(sampleRows[table])[0];
+        fetchGraphQLMock.mock.mockImplementation(async () => ({
+          data: { [nullKey]: null },
+        }));
+        const missing = await defaultLookupRecordOwnership(table, "00000000-0000-4000-8000-000000000002");
+        assert.equal(missing.exists, false);
+        assert.deepEqual(missing.teamIds, []);
+      }
+
+      // Unsupported table -> 403
+      await assert.rejects(
+        () => defaultLookupRecordOwnership("audit_logs", "00000000-0000-4000-8000-000000000001"),
+        (err) => err instanceof GraphQLPartitionError && err.status === 403,
+      );
+
+      // Fail-closed (503) when Hasura returns GraphQL errors (never misreported as exists: false)
+      fetchGraphQLMock.mock.mockImplementation(async () => ({
+        data: null,
+        errors: [{ message: "permission denied" }],
+      }));
+      await assert.rejects(
+        () => defaultLookupRecordOwnership("datasources", DS_B),
+        (err) => err instanceof GraphQLPartitionError && err.status === 503,
+      );
+
+      // Fail-closed (503) through enforceGraphQLPartition on upsert-by-ID when ownership lookup errors
+      await assert.rejects(
+        () =>
+          enforceGraphQLPartition(
+            {
+              query: `mutation ($obj: datasources_insert_input!) {
+                insert_datasources_one(
+                  object: $obj,
+                  on_conflict: { constraint: datasources_pkey, update_columns: [name] }
+                ) { id }
+              }`,
+              variables: {
+                obj: {
+                  id: DS_B,
+                  team_id: TEAM_A,
+                  name: "hijack",
+                  db_type: "postgres",
+                  db_params: {},
+                },
+              },
+            },
+            {
+              userId: USER_MULTI,
+              allowedTeamIds: new Set([TEAM_A]),
+              allowedDatasourceIds: new Set([DS_A]),
+              allowedBranchIds: new Set([BR_A]),
+            },
+          ),
+        (err) => err instanceof GraphQLPartitionError && err.status === 503,
+      );
+
+      // Fail-closed (503) when fetchGraphQL throws a network error on DB-backed *_by_pk lookup
+      fetchGraphQLMock.mock.mockImplementation(async () => {
+        throw new Error("ECONNREFUSED");
+      });
+      await assert.rejects(
+        () =>
+          enforceGraphQLPartition(
+            {
+              query: `query ($id: uuid!) { dataschemas_by_pk(id: $id) { id } }`,
+              variables: { id: FILE_A },
+            },
+            {
+              userId: USER_MULTI,
+              allowedTeamIds: new Set([TEAM_A]),
+              allowedDatasourceIds: new Set([DS_A]),
+              allowedBranchIds: new Set([BR_A]),
+            },
+          ),
+        (err) => err instanceof GraphQLPartitionError && err.status === 503,
+      );
+    } finally {
+      fetchGraphQLMock.mock.mockImplementation(defaultFetchGraphQLImpl);
+    }
+  });
+
+  // -------------------------------------------------------------------------
+  // HIGH H11: Block $__proto__, $constructor, $prototype variable bypass
+  // -------------------------------------------------------------------------
+  it("BLOCKS $__proto__, $constructor, and $prototype variable attacks and guarantees serialized JSON variables carry partition predicates", async () => {
+    const token = await signFraiOS({
+      userId: "fraios-multi",
+      email: "multi@example.com",
+      accountId: "acc-org-a",
+      partition: "org-a",
+    });
+
+    for (const badVar of ["__proto__", "constructor", "prototype"]) {
+      // Attack 1: variable defined in operation and referenced in where
+      const resWhere = await gqlPost(
+        {
+          query: `query ($${badVar}: datasources_bool_exp) { datasources(where: $${badVar}) { id name } }`,
+          variables: {},
+        },
+        token,
+      );
+      assert.equal(
+        resWhere.status,
+        400,
+        `Expected 400 for $${badVar} where variable attack`,
+      );
+
+      // Attack 2: rawVariables contains forbidden own key (sent via raw JSON string)
+      const rawRes = await fetch(`${proxyUrl}/v1/graphql`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: `{"query":"query ($w: datasources_bool_exp) { datasources(where: $w) { id } }","variables":{"${badVar}":{}}}`,
+      });
+      assert.equal(
+        rawRes.status,
+        400,
+        `Expected 400 for rawVariables key "${badVar}"`,
+      );
+
+      // Attack 3: forbidden variable inside on_conflict or update_*_many
+      const resUpd = await gqlPost(
+        {
+          query: `mutation ($${badVar}: [branches_updates!]!) { update_branches_many(updates: $${badVar}) { affected_rows } }`,
+          variables: {},
+        },
+        token,
+      );
+      assert.equal(
+        resUpd.status,
+        400,
+        `Expected 400 for $${badVar} in update_branches_many`,
+      );
+    }
+    assert.equal(forwardedRequests.length, 0);
+
+    // Positive verification: normal variable predicate survives JSON.stringify intact
+    const rewritten = await enforceGraphQLPartition(
+      {
+        query: `query ($w: datasources_bool_exp) { datasources(where: $w) { id } }`,
+        variables: {},
+      },
+      {
+        userId: USER_MULTI,
+        allowedTeamIds: new Set([TEAM_A]),
+        allowedDatasourceIds: new Set([DS_A]),
+        allowedBranchIds: new Set([BR_A]),
+      },
+    );
+    const roundTripped = JSON.parse(JSON.stringify(rewritten));
+    assert.deepEqual(roundTripped.variables.w, { team_id: { _in: [TEAM_A] } });
+  });
+
+  // -------------------------------------------------------------------------
+  // MEDIUM #5: sql_credentials user_id binding (Hasura metadata + guard)
+  // -------------------------------------------------------------------------
+  it("enforces sql_credentials user_id binding in both Hasura metadata and graphqlPartitionGuard", async () => {
+    const tablesYamlPath = new URL(
+      "../../../../hasura/metadata/tables.yaml",
+      import.meta.url,
+    );
+    const tablesYaml = fs.readFileSync(tablesYamlPath, "utf8");
+    const sqlCredStart = tablesYaml.indexOf("- table:\n    name: sql_credentials");
+    assert.ok(sqlCredStart >= 0, "sql_credentials table entry must exist");
+    const insertStart = tablesYaml.indexOf("insert_permissions:", sqlCredStart);
+    const selectStart = tablesYaml.indexOf("select_permissions:", insertStart);
+    const insertBlock = tablesYaml.slice(insertStart, selectStart);
+    assert.match(insertBlock, /check:\s*\n\s+_and:/, "sql_credentials insert check must use _and, not _or");
+    assert.doesNotMatch(insertBlock, /_or:/);
+    assert.match(insertBlock, /user_id:\s*\n\s+_eq: X-Hasura-User-Id/);
+    assert.match(insertBlock, /datasource:\s*\n\s+team:\s*\n\s+members:\s*\n\s+user_id:\s*\n\s+_eq: X-Hasura-User-Id/);
+
+    const token = await signFraiOS({
+      userId: "fraios-multi",
+      email: "multi@example.com",
+      accountId: "acc-org-a",
+      partition: "org-a",
+    });
+
+    // Impersonating another user_id in insert_sql_credentials_one -> 403!
+    const spoofRes = await gqlPost(
+      {
+        query: `mutation ($obj: sql_credentials_insert_input!) { insert_sql_credentials_one(object: $obj) { id } }`,
+        variables: {
+          obj: {
+            datasource_id: DS_A,
+            user_id: USER_ORG_A_ONLY, // NOT caller USER_MULTI!
+            username: "spoof",
+            password: "secret",
+          },
+        },
+      },
+      token,
+    );
+    assert.equal(spoofRes.status, 403);
+    assert.equal(forwardedRequests.length, 0);
+
+    // Caller's own user_id on Org A datasource -> 200
+    const ownRes = await gqlPost(
+      {
+        query: `mutation ($obj: sql_credentials_insert_input!) { insert_sql_credentials_one(object: $obj) { id } }`,
+        variables: {
+          obj: {
+            datasource_id: DS_A,
+            user_id: USER_MULTI,
+            username: "legit",
+            password: "secret",
+          },
+        },
+      },
+      token,
+    );
+    assert.equal(ownRes.status, 200);
+    assert.equal(forwardedRequests.length, 1);
+  });
+
+  // -------------------------------------------------------------------------
+  // MEDIUM #6: Read-only siteMcp OAuth token blocked on GraphQL mutations
+  // -------------------------------------------------------------------------
+  it("BLOCKS GraphQL mutations for read-only siteMcp tokens while allowing GraphQL queries and writable siteMcp tokens", async () => {
+    const readOnlyMcpToken = await signFraiOS({
+      userId: "fraios-multi",
+      email: "multi@example.com",
+      accountId: "acc-org-a",
+      partition: "org-a",
+      provider: "mcp-oauth",
+      scope: "mcp:manage:dashboards mcp:manage:read",
+    });
+    const writableMcpToken = await signFraiOS({
+      userId: "fraios-multi",
+      email: "multi@example.com",
+      accountId: "acc-org-a",
+      partition: "org-a",
+      provider: "mcp-oauth",
+      scope: "mcp:manage:dashboards",
+    });
+
+    const mutation = {
+      query: `mutation ($id: uuid!) { update_branches_by_pk(pk_columns: { id: $id }, _set: { name: "renamed" }) { id } }`,
+      variables: { id: BR_A },
+    };
+    const query = {
+      query: `query ($id: uuid!) { branches_by_pk(id: $id) { id } }`,
+      variables: { id: BR_A },
+    };
+
+    // Read-only MCP token -> mutation blocked (403), query allowed (200)
+    assert.equal((await gqlPost(mutation, readOnlyMcpToken)).status, 403);
+    assert.equal(forwardedRequests.length, 0);
+    assert.equal((await gqlPost(query, readOnlyMcpToken)).status, 200);
+    assert.equal(forwardedRequests.length, 1);
+
+    // Writable MCP token -> mutation allowed (200)
+    assert.equal((await gqlPost(mutation, writableMcpToken)).status, 200);
+    assert.equal(forwardedRequests.length, 2);
   });
 });

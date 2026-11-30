@@ -49,6 +49,21 @@ describe("mintedTokenCache", () => {
     assert.equal(mintedTokenCache.get("user-b"), "token-b", "user-b should remain");
   });
 
+  it("invalidate(userId) clears unscoped AND all partition-scoped entries for that user only", () => {
+    const futureExp = Math.floor(Date.now() / 1000) + 300;
+    mintedTokenCache.set("user-a", "token-a-unscoped", futureExp);
+    mintedTokenCache.set("user-a::org-a", "token-a-org-a", futureExp);
+    mintedTokenCache.set("user-a::org-b", "token-a-org-b", futureExp);
+    mintedTokenCache.set("user-b::org-a", "token-b-org-a", futureExp);
+
+    mintedTokenCache.invalidate("user-a");
+
+    assert.equal(mintedTokenCache.get("user-a"), null);
+    assert.equal(mintedTokenCache.get("user-a::org-a"), null);
+    assert.equal(mintedTokenCache.get("user-a::org-b"), null);
+    assert.equal(mintedTokenCache.get("user-b::org-a"), "token-b-org-a");
+  });
+
   it("invalidateAll() clears all entries", () => {
     const futureExp = Math.floor(Date.now() / 1000) + 300;
     mintedTokenCache.set("user-x", "token-x", futureExp);

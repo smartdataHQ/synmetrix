@@ -11,6 +11,13 @@
 
 import { buildWhereClause } from "../utils/smart-generation/profiler.js";
 import { assertNoDirectLegacyEnrichmentObject } from "../utils/legacyEnrichmentGuard.js";
+import {
+  assertHasPartitionColumn,
+  assertSafeColumnIdentifier,
+  escapeSqlStringLiteral,
+  rejectPartitionFilters,
+  resolveSharedClickHouseScope,
+} from "../utils/sharedClickHouseScope.js";
 import tenantDriverFactory from "../utils/tenantDriverFactory.js";
 
 export default async (req, res, cubejs) => {
@@ -31,16 +38,33 @@ export default async (req, res, cubejs) => {
     });
   }
 
+  if (rawFilters !== undefined && !Array.isArray(rawFilters)) {
+    return res.status(400).json({
+      code: "column_values_invalid_filters",
+      message: "Filters must be an array.",
+    });
+  }
+
   const limit = Math.min(Math.max(Number(rawLimit) || 100, 1), 500);
   const filters = Array.isArray(rawFilters) ? rawFilters : [];
   let driver;
 
   try {
+    assertSafeColumnIdentifier(column, "column");
+    const { partition, internalTables, enforcePartition } =
+      resolveSharedClickHouseScope({ securityContext, schema, table });
     assertNoDirectLegacyEnrichmentObject(schema, table);
-    // Same extraction as profile-table — all values from team settings in the database
-    const partition = securityContext.userScope?.dataSource?.partition || null;
-    const internalTables =
-      securityContext.userScope?.dataSource?.internalTables || [];
+
+    if (enforcePartition) {
+      if (column.trim().toLowerCase() === "partition") {
+        const err = new Error(
+          'Querying distinct values of the "partition" column is not permitted',
+        );
+        err.status = 403;
+        throw err;
+      }
+      rejectPartitionFilters(filters);
+    }
 
     driver = await tenantDriverFactory(cubejs)({ securityContext });
 
@@ -50,6 +74,10 @@ export default async (req, res, cubejs) => {
     );
     const columnNames = describeResult.map((row) => row.name);
 
+    if (enforcePartition) {
+      assertHasPartitionColumn(columnNames, schema, table);
+    }
+
     if (!columnNames.includes(column)) {
       return res.status(400).json({
         code: "column_values_invalid_column",
@@ -57,8 +85,9 @@ export default async (req, res, cubejs) => {
       });
     }
 
-    // Build WHERE clause through the exact same path the profiler uses.
-    // Partition and internalTables come from team settings (database), not hardcoded.
+    // Build WHERE clause through the exact same path the profiler uses,
+    // forcing mandatory partition scoping on shared ClickHouse stores even
+    // when team.settings.internal_tables is empty.
     const whereClause = buildWhereClause(
       schema,
       table,
@@ -66,6 +95,7 @@ export default async (req, res, cubejs) => {
       internalTables,
       filters,
       columnNames,
+      { forcePartition: enforcePartition },
     );
 
     // Compose the full query — use arrayJoin for nested array columns (dotted names)
@@ -91,7 +121,7 @@ export default async (req, res, cubejs) => {
 
     // Server-side partial match via ILIKE
     if (search && typeof search === "string" && search.trim()) {
-      const escaped = search.trim().replace(/'/g, "''");
+      const escaped = escapeSqlStringLiteral(search.trim());
       sql += ` AND toString(\`${column}\`) ILIKE '%${escaped}%'`;
     }
 

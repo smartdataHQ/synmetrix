@@ -114,6 +114,13 @@ export default async (req, res, cubejs) => {
     format = "yaml",
   } = req.body || {};
 
+  if (securityContext?.readOnlyMcp) {
+    return res.status(403).json({
+      code: "read_only_scope",
+      message: "Read-only MCP token cannot generate or write models",
+    });
+  }
+
   const denied = await authorizeBranchAccess({
     userId,
     dataSourceId,

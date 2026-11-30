@@ -6,6 +6,11 @@
  * when profiling or querying ClickHouse tables.
  */
 
+import {
+  SAFE_SQL_COLUMN_RE,
+  escapeSqlStringLiteral,
+} from '../sharedClickHouseScope.js';
+
 // ---------------------------------------------------------------------------
 // Constants
 // ---------------------------------------------------------------------------
@@ -27,13 +32,13 @@ const UNARY_OPERATORS = new Set(['IS NULL', 'IS NOT NULL']);
 
 /**
  * Escape a string value for safe SQL interpolation.
- * Single quotes are doubled: O'Brien → 'O''Brien'.
+ * Backslashes and single quotes are escaped: O'Brien → 'O''Brien'.
  *
  * @param {string} val
  * @returns {string} Single-quoted escaped string
  */
 function escapeString(val) {
-  return `'${String(val).replace(/'/g, "''")}'`;
+  return `'${escapeSqlStringLiteral(val)}'`;
 }
 
 /**
@@ -96,7 +101,11 @@ export function buildFilterWhereClause(filters, tableColumns) {
     const { column, operator, value } = filter;
 
     // -- Column validation --------------------------------------------------
-    if (!columnSet.has(column)) {
+    if (
+      typeof column !== 'string' ||
+      !SAFE_SQL_COLUMN_RE.test(column) ||
+      !columnSet.has(column)
+    ) {
       throw new Error(
         `Invalid filter column "${column}". ` +
         `Valid columns: ${tableColumns.join(', ')}`

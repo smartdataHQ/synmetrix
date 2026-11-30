@@ -6,6 +6,7 @@ import { writeAuditLog } from "./auditWriter.js";
 import { ErrorCode, respondError } from "./errorCodes.js";
 import {
   extractTokenPartition,
+  isReadOnlyMcpToken,
   requiresPartitionIsolation,
   resolveActivePartition,
 } from "./partitionScope.js";
@@ -50,6 +51,16 @@ export async function authorizeTeamWrite(
 ) {
   const effectivePayload =
     payload ?? (partition !== undefined ? { partition } : null);
+  if (isReadOnlyMcpToken(effectivePayload)) {
+    await audit("failure", code, { reason: "read_only_mcp_scope" });
+    respondError(
+      res,
+      403,
+      code,
+      "Read-only MCP token cannot modify models or versions",
+    );
+    return false;
+  }
   const partitionScope = resolveActivePartition({
     members: user?.members || [],
     tokenType,

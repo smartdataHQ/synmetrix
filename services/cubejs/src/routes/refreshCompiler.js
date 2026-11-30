@@ -3,6 +3,7 @@ import { emitModelEvent } from "../utils/eventEmitter.js";
 import { findUser } from "../utils/dataSourceHelpers.js";
 import {
   filterUserByPartition,
+  isReadOnlyMcpToken,
   resolveActivePartition,
 } from "../utils/partitionScope.js";
 import { requireOwnerOrAdmin } from "../utils/requireOwnerOrAdmin.js";
@@ -38,6 +39,15 @@ export default async function refreshCompiler(req, res, cubejs) {
     );
   }
   const { payload, tokenType, userId } = verified;
+
+  if (isReadOnlyMcpToken(payload)) {
+    return respondError(
+      res,
+      403,
+      ErrorCode.REFRESH_UNAUTHORIZED,
+      "Read-only MCP token cannot refresh compiler cache",
+    );
+  }
 
   const { branchId } = req.body || {};
   if (!branchId || typeof branchId !== "string") {

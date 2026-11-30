@@ -123,11 +123,28 @@ async function findTeamByName(name) {
       teams(where: { name: { _ilike: $name } }, limit: 1) {
         id
         user_id
+        settings
       }
     }
   `;
   const result = await fetchGraphQL(query, { name });
   return result.data?.teams?.[0] || null;
+}
+
+function assertTeamPartitionCompatible(team, partition) {
+  const expected =
+    typeof partition === "string" ? partition.trim().toLowerCase() : "";
+  const existing =
+    typeof team?.settings?.partition === "string"
+      ? team.settings.partition.trim().toLowerCase()
+      : "";
+  if (expected && existing && existing !== expected) {
+    const error = new Error(
+      `Team "${team.id}" belongs to partition "${existing}", not "${expected}"`,
+    );
+    error.status = 403;
+    throw error;
+  }
 }
 
 async function createTeam(name, userId, initialSettings = {}) {
@@ -250,6 +267,9 @@ async function ensureOrgTeam(userId, email, workosUser, partition, orgId) {
     fireTeamReconcileHook(teamId);
   }
 
+  // Refuse to join or overwrite a team whose existing settings.partition belongs to another tenant
+  assertTeamPartitionCompatible(team, partition);
+
   // Ensure user is a member of this team (on_conflict handles duplicate)
   const memberId = await createMember(userId, team.id);
   if (memberId) {
@@ -291,6 +311,8 @@ async function assignTeamToUser(userId, email, workosUser, partition, orgId) {
     fireTeamReconcileHook(teamId);
   }
 
+  assertTeamPartitionCompatible(team, partition);
+
   const memberId = await createMember(userId, team.id);
   if (memberId) {
     await createMemberRole(memberId, isTeamCreator ? "owner" : "member");
@@ -320,6 +342,20 @@ async function ensureTeamPartition(teamId, partition) {
 
   if (currentSettings.partition === partition) {
     return; // Already set
+  }
+
+  const existingNormalized =
+    typeof currentSettings.partition === "string"
+      ? currentSettings.partition.trim().toLowerCase()
+      : "";
+  const targetNormalized =
+    typeof partition === "string" ? partition.trim().toLowerCase() : "";
+  if (existingNormalized && targetNormalized && existingNormalized !== targetNormalized) {
+    const error = new Error(
+      `Refusing to overwrite team "${teamId}" partition "${existingNormalized}" with "${targetNormalized}"`,
+    );
+    error.status = 403;
+    throw error;
   }
 
   const mutation = `

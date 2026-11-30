@@ -7,6 +7,7 @@ import {
   authenticateSiteMcpRequest,
   buildProtectedResourceMetadata,
   buildWwwAuthenticateHeader,
+  isOriginAllowed,
   resolvePublicOrigin,
   resolveResourceUrl,
 } from "../auth.js";
@@ -438,6 +439,83 @@ describe("On-prem Semantic Layer /mcp/v1/manage", () => {
       else process.env.SYNMETRIX_PUBLIC_URL = prevSynmetrix;
       if (prevResource === undefined) delete process.env.SITE_MCP_RESOURCE_URL;
       else process.env.SITE_MCP_RESOURCE_URL = prevResource;
+    }
+  });
+
+  it("allows CORS Origin derived from SITE_MCP_RESOURCE_URL alone when SITE_MCP_PUBLIC_URL and SYNMETRIX_PUBLIC_URL are unset", async () => {
+    const prevPublic = process.env.SITE_MCP_PUBLIC_URL;
+    const prevSynmetrix = process.env.SYNMETRIX_PUBLIC_URL;
+    const prevResource = process.env.SITE_MCP_RESOURCE_URL;
+    const prevIssuer = process.env.FRAIOS_OAUTH_ISSUER;
+    const prevCxs2 = process.env.CXS2_URL;
+
+    delete process.env.SITE_MCP_PUBLIC_URL;
+    delete process.env.SYNMETRIX_PUBLIC_URL;
+    delete process.env.FRAIOS_OAUTH_ISSUER;
+    delete process.env.CXS2_URL;
+    process.env.SITE_MCP_RESOURCE_URL =
+      "https://resource-only.customer.example/mcp/v1/manage";
+
+    try {
+      assert.equal(
+        isOriginAllowed("https://resource-only.customer.example"),
+        true
+      );
+      assert.equal(isOriginAllowed("https://evil.example"), false);
+      assert.equal(
+        isOriginAllowed("https://opts-resource.example", {
+          resourceUrl: "https://opts-resource.example/mcp/v1/manage",
+        }),
+        true
+      );
+
+      // End-to-end HTTP OPTIONS check on a router configured only via SITE_MCP_RESOURCE_URL
+      const resourceOnlyApp = express();
+      resourceOnlyApp.use(express.json());
+      resourceOnlyApp.use(
+        createSiteMcpRouter({
+          verifyOptions: {
+            jwks: localJwks,
+            siteId: SITE_ID,
+            requireEs256: true,
+          },
+        })
+      );
+      let resServer;
+      await new Promise((resolve) => {
+        resServer = resourceOnlyApp.listen(0, "127.0.0.1", resolve);
+      });
+      try {
+        const resPort = resServer.address().port;
+        const okCors = await fetch(`http://127.0.0.1:${resPort}/mcp/v1/manage`, {
+          method: "OPTIONS",
+          headers: { Origin: "https://resource-only.customer.example" },
+        });
+        assert.equal(okCors.status, 204);
+        assert.equal(
+          okCors.headers.get("access-control-allow-origin"),
+          "https://resource-only.customer.example"
+        );
+
+        const badCors = await fetch(`http://127.0.0.1:${resPort}/mcp/v1/manage`, {
+          method: "OPTIONS",
+          headers: { Origin: "https://evil.example" },
+        });
+        assert.equal(badCors.status, 403);
+      } finally {
+        await new Promise((resolve) => resServer.close(resolve));
+      }
+    } finally {
+      if (prevPublic === undefined) delete process.env.SITE_MCP_PUBLIC_URL;
+      else process.env.SITE_MCP_PUBLIC_URL = prevPublic;
+      if (prevSynmetrix === undefined) delete process.env.SYNMETRIX_PUBLIC_URL;
+      else process.env.SYNMETRIX_PUBLIC_URL = prevSynmetrix;
+      if (prevResource === undefined) delete process.env.SITE_MCP_RESOURCE_URL;
+      else process.env.SITE_MCP_RESOURCE_URL = prevResource;
+      if (prevIssuer === undefined) delete process.env.FRAIOS_OAUTH_ISSUER;
+      else process.env.FRAIOS_OAUTH_ISSUER = prevIssuer;
+      if (prevCxs2 === undefined) delete process.env.CXS2_URL;
+      else process.env.CXS2_URL = prevCxs2;
     }
   });
 });

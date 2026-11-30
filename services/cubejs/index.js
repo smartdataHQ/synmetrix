@@ -11,12 +11,24 @@ import { logging } from "./src/utils/logging.js";
 
 import { checkAuth } from "./src/utils/checkAuth.js";
 import checkSqlAuth from "./src/utils/checkSqlAuth.js";
+import {
+  closeCacheInvalidationPubSub,
+  startCacheInvalidationSubscriber,
+} from "./src/utils/cacheInvalidationPubSub.js";
+import {
+  invalidateUserCache,
+  invalidateWorkosSubCache,
+} from "./src/utils/dataSourceHelpers.js";
+import { mintedTokenCache } from "./src/utils/mintedTokenCache.js";
 import driverFactory, {
   driverConfigFactory,
 } from "./src/utils/driverFactory.js";
 import { installProcessGuards } from "./src/utils/processGuards.js";
 import createQueryPreprocessor from "./src/utils/queryPreprocessor.js";
-import queryRewrite, { memberPathHops } from "./src/utils/queryRewrite.js";
+import queryRewrite, {
+  invalidateRulesCache,
+  memberPathHops,
+} from "./src/utils/queryRewrite.js";
 import {
   aggregateAppIdSuffix,
   installAggregateRouting,
@@ -209,15 +221,24 @@ app.use((err, req, res, next) => {
 
 const server = app.listen(port);
 
+// Cross-replica cache invalidation over Redis Pub/Sub (best-effort when REDIS_ADDR/REDIS_URL is set)
+void startCacheInvalidationSubscriber({
+  invalidateUserCache,
+  invalidateWorkosSubCache,
+  invalidateRulesCache,
+  mintedTokenCache,
+});
+
 const shutdown = async () => {
   if (shuttingDown) return;
   shuttingDown = true;
+  await closeCacheInvalidationPubSub();
   server.close();
 };
 process.once("SIGTERM", shutdown);
 process.once("SIGINT", shutdown);
 
-// WebSocket proxy: guard /v1/graphql upgrade requests before forwarding to Hasura (T016)
+// WebSocket proxy: guard /v1/graphql and /v1/ws upgrade requests before forwarding to Hasura (T016)
 server.on("upgrade", (req, socket, head) => {
   if (hasuraProxy.handleUpgrade) {
     hasuraProxy.handleUpgrade(req, socket, head);

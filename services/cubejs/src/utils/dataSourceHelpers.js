@@ -1,17 +1,25 @@
 import { createHash } from "crypto";
 
+import { publishCacheInvalidation } from "./cacheInvalidationPubSub.js";
 import { fetchGraphQL } from "./graphql.js";
+import { normalizePartition } from "./partitionScope.js";
 import { fetchWorkOSUserProfile } from "./workosAuth.js";
 import { emitModelEvent } from "./eventEmitter.js";
 import { requireOwnerOrAdmin } from "./requireOwnerOrAdmin.js";
 
-// --- WorkOS identity mapping cache: keyed by WorkOS sub, 5min TTL ---
+// --- WorkOS/FraiOS identity mapping cache: keyed by `${externalId}:${partition}:${teamRole}`, 5min TTL ---
 // Stores { userId, membershipVerified, time } to avoid re-reconciling membership on every cache miss
+// while ensuring org/partition switches or role upgrades (e.g. teamRole='admin') re-run ensureTeamMembership.
 const workosSubCache = new Map();
 const WORKOS_SUB_CACHE_TTL = 5 * 60 * 1000; // 5 minutes
 const WORKOS_SUB_CACHE_MAX_SIZE = 1000;
 
-// Singleflight map: dedup concurrent provision calls for the same sub
+export function buildWorkosSubCacheKey(externalId, partition, teamRole = "") {
+  const normalizedPartition = normalizePartition(partition) || "";
+  return `${externalId}:${normalizedPartition}:${teamRole || ""}`;
+}
+
+// Singleflight map: dedup concurrent provision calls for the same identity+partition+role key
 const inflightProvisions = new Map();
 
 // Listing routes (meta-all, discover) read every model's code. They decide no
@@ -37,25 +45,37 @@ export function setWorkosSubCacheEntry(sub, userId, membershipVerified = false) 
   workosSubCache.set(sub, { userId, membershipVerified, time: Date.now() });
 }
 
-export function invalidateWorkosSubCache(sub) {
+export function invalidateWorkosSubCache(sub, opts = {}) {
   if (sub) {
     workosSubCache.delete(sub);
+    const prefix = `${sub}:`;
+    for (const key of workosSubCache.keys()) {
+      if (typeof key === "string" && key.startsWith(prefix)) {
+        workosSubCache.delete(key);
+      }
+    }
   } else {
     workosSubCache.clear();
   }
+  if (opts.broadcast !== false) {
+    void publishCacheInvalidation({ type: "workos", sub: sub || null });
+  }
 }
 
-export function invalidateUserCache(userId) {
+export function invalidateUserCache(userId, opts = {}) {
   if (userId) {
     modelCodeReads.delete(userId);
-    for (const [sub, entry] of workosSubCache.entries()) {
+    for (const [key, entry] of workosSubCache.entries()) {
       if (entry?.userId === userId) {
-        workosSubCache.delete(sub);
+        workosSubCache.delete(key);
       }
     }
   } else {
     modelCodeReads.clear();
     workosSubCache.clear();
+  }
+  if (opts.broadcast !== false) {
+    void publishCacheInvalidation({ type: "user", userId: userId || null });
   }
 }
 
@@ -717,6 +737,7 @@ const findTeamByNameQuery = `
     teams(where: { name: { _eq: $name } }, limit: 1) {
       id
       user_id
+      settings
     }
   }
 `;
@@ -784,7 +805,7 @@ const findMemberByUserAndTeamQuery = `
   query FindMember($user_id: uuid!, $team_id: uuid!) {
     members(where: { user_id: { _eq: $user_id }, team_id: { _eq: $team_id } }, limit: 1) {
       id
-      member_roles { id }
+      member_roles { id team_role }
     }
   }
 `;
@@ -801,6 +822,22 @@ async function findTeamByName(name) {
   const normalized = name.toLowerCase().trim();
   const result = await fetchGraphQL(findTeamByNameQuery, { name: normalized });
   return result.data?.teams?.[0] || null;
+}
+
+/**
+ * Refuse to join or overwrite an existing team whose `settings.partition` is
+ * already bound to a different partition (prevents team-name collision hijack).
+ */
+function assertTeamPartitionCompatible(team, partition) {
+  const expected = normalizePartition(partition);
+  const existing = normalizePartition(team?.settings?.partition);
+  if (expected && existing && existing !== expected) {
+    const error = new Error(
+      `403: Team "${team.id}" belongs to partition "${existing}", not "${expected}"`,
+    );
+    error.status = 403;
+    throw error;
+  }
 }
 
 /**
@@ -846,6 +883,7 @@ async function ensureTeamMembership(userId, email, partition, teamRole = "member
   }
 
   if (!team) return; // Can't reconcile without a team
+  assertTeamPartitionCompatible(team, partition);
 
   // Ensure membership exists (on_conflict handles duplicate)
   const memberResult = await fetchGraphQL(createMemberMutation, {
@@ -896,25 +934,32 @@ async function ensureTeamMembership(userId, email, partition, teamRole = "member
 export async function provisionUserFromWorkOS(workosPayload) {
   const sub = workosPayload.sub;
   const partition = workosPayload.partition;
+  const normalizedPartition =
+    typeof partition === "string" ? partition.trim().toLowerCase() : "";
+  const cacheKey = `${sub}:${normalizedPartition}:`;
 
-  // Step 1: Check identity cache
-  const cached = getWorkosSubCacheEntry(sub);
+  // Step 1: Check identity cache (keyed by externalId:partition:teamRole)
+  const cached = getWorkosSubCacheEntry(cacheKey);
   if (cached) return cached.userId;
 
-  // Singleflight: dedup concurrent provision calls for the same sub
-  let inflight = inflightProvisions.get(sub);
+  // Singleflight: dedup concurrent provision calls for the same identity+partition
+  let inflight = inflightProvisions.get(cacheKey);
   if (inflight) return inflight;
 
-  const provision = _provisionUserFromWorkOS(sub, partition).finally(() =>
-    inflightProvisions.delete(sub),
+  const provision = _provisionUserFromWorkOS(sub, partition, cacheKey).finally(() =>
+    inflightProvisions.delete(cacheKey),
   );
-  inflightProvisions.set(sub, provision);
+  inflightProvisions.set(cacheKey, provision);
   return provision;
 }
 
-async function _provisionUserFromWorkOS(sub, partition) {
+async function _provisionUserFromWorkOS(
+  sub,
+  partition,
+  cacheKey = buildWorkosSubCacheKey(sub, partition, ""),
+) {
   // Re-check cache after acquiring singleflight (another request may have filled it)
-  const cached = getWorkosSubCacheEntry(sub);
+  const cached = getWorkosSubCacheEntry(cacheKey);
   if (cached) return cached.userId;
 
   // Step 2: DB lookup by workos_user_id
@@ -922,7 +967,7 @@ async function _provisionUserFromWorkOS(sub, partition) {
   if (account) {
     // Ensure membership exists in org team (matches Actions ensureOrgTeam)
     await ensureTeamMembership(account.user_id, account.email, partition);
-    setWorkosSubCacheEntry(sub, account.user_id, true);
+    setWorkosSubCacheEntry(cacheKey, account.user_id, true);
     return account.user_id;
   }
 
@@ -938,7 +983,7 @@ async function _provisionUserFromWorkOS(sub, partition) {
     }
     // Ensure membership exists in org team (matches Actions ensureOrgTeam)
     await ensureTeamMembership(account.user_id, profile.email, partition);
-    setWorkosSubCacheEntry(sub, account.user_id, true);
+    setWorkosSubCacheEntry(cacheKey, account.user_id, true);
     return account.user_id;
   }
 
@@ -997,6 +1042,7 @@ async function _provisionUserFromWorkOS(sub, partition) {
       error.status = 503;
       throw error;
     }
+    assertTeamPartitionCompatible(team, partition);
 
     // Create membership (on_conflict: members_user_id_team_id_key)
     const memberResult = await fetchGraphQL(createMemberMutation, {
@@ -1027,7 +1073,7 @@ async function _provisionUserFromWorkOS(sub, partition) {
     }
 
     // Cache ONLY on full success (FR-013), mark membership verified
-    setWorkosSubCacheEntry(sub, userId, true);
+    setWorkosSubCacheEntry(cacheKey, userId, true);
     return userId;
   } catch (err) {
     // Do NOT cache on failure — let next request retry
@@ -1040,7 +1086,7 @@ async function _provisionUserFromWorkOS(sub, partition) {
 /**
  * Provision a user from a FraiOS JWT payload.
  * Identity resolution chain (simplified vs WorkOS — email is in JWT):
- * 1. Check identity cache keyed by FraiOS userId
+ * 1. Check identity cache keyed by `${userId}:${partition}:${teamRole}`
  * 2. DB lookup by email
  * 3. If found → ensure team membership using partition → cache and return
  * 4. If not found → JIT provision: create user, account, team, membership, role
@@ -1057,32 +1103,45 @@ export async function provisionUserFromFraiOS(fraiosPayload) {
   // admin team role (dataschemas select/update perms are owner/admin-only).
   const teamRole =
     fraiosPayload.provider === "row-type-pipeline" ? "admin" : "member";
+  const normalizedPartition =
+    typeof partition === "string" ? partition.trim().toLowerCase() : "";
+  const cacheKey = `${externalId}:${normalizedPartition}:${teamRole || ""}`;
 
-  // Step 1: Check identity cache (reuses workosSubCache)
-  const cached = getWorkosSubCacheEntry(externalId);
+  // Step 1: Check identity cache (reuses workosSubCache, keyed by externalId:partition:teamRole)
+  const cached = getWorkosSubCacheEntry(cacheKey);
   if (cached) return cached.userId;
 
   // Singleflight dedup
-  let inflight = inflightProvisions.get(externalId);
+  let inflight = inflightProvisions.get(cacheKey);
   if (inflight) return inflight;
 
-  const provision = _provisionUserFromFraiOS(externalId, email, partition, teamRole).finally(() =>
-    inflightProvisions.delete(externalId),
-  );
-  inflightProvisions.set(externalId, provision);
+  const provision = _provisionUserFromFraiOS(
+    externalId,
+    email,
+    partition,
+    teamRole,
+    cacheKey,
+  ).finally(() => inflightProvisions.delete(cacheKey));
+  inflightProvisions.set(cacheKey, provision);
   return provision;
 }
 
-async function _provisionUserFromFraiOS(externalId, email, partition, teamRole = "member") {
+async function _provisionUserFromFraiOS(
+  externalId,
+  email,
+  partition,
+  teamRole = "member",
+  cacheKey = buildWorkosSubCacheKey(externalId, partition, teamRole),
+) {
   // Re-check cache after acquiring singleflight
-  const cached = getWorkosSubCacheEntry(externalId);
+  const cached = getWorkosSubCacheEntry(cacheKey);
   if (cached) return cached.userId;
 
   // Step 2: DB lookup by email
   const account = await findAccountByEmail(email);
   if (account) {
     await ensureTeamMembership(account.user_id, email, partition, teamRole);
-    setWorkosSubCacheEntry(externalId, account.user_id, true);
+    setWorkosSubCacheEntry(cacheKey, account.user_id, true);
     return account.user_id;
   }
 
@@ -1137,6 +1196,7 @@ async function _provisionUserFromFraiOS(externalId, email, partition, teamRole =
       error.status = 503;
       throw error;
     }
+    assertTeamPartitionCompatible(team, partition);
 
     const memberResult = await fetchGraphQL(createMemberMutation, {
       user_id: userId,
@@ -1161,7 +1221,7 @@ async function _provisionUserFromFraiOS(externalId, email, partition, teamRole =
       });
     }
 
-    setWorkosSubCacheEntry(externalId, userId, true);
+    setWorkosSubCacheEntry(cacheKey, userId, true);
     return userId;
   } catch (err) {
     if (err.status) throw err;

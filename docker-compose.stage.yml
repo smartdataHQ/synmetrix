@@ -108,6 +108,8 @@ services:
       WORKOS_API_KEY: ${WORKOS_API_KEY}
       WORKOS_CLIENT_ID: ${WORKOS_CLIENT_ID}
       WORKOS_ISSUER: ${WORKOS_ISSUER:-}
+      SITE_MCP_PUBLIC_URL: ${SITE_MCP_PUBLIC_URL:-}
+      ALLOW_UNSCOPED_HASURA_WS: ${ALLOW_UNSCOPED_HASURA_WS:-false}
     networks:
       - synmetrix_default
 

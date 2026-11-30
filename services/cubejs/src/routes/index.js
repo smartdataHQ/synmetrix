@@ -12,6 +12,7 @@ import express from "express";
 //   POST   /api/v1/version/rollback           (direct-verify, US5)
 
 import checkAuthMiddleware from "../utils/checkAuth.js";
+import { publishCacheInvalidation } from "../utils/cacheInvalidationPubSub.js";
 import {
   invalidateUserCache,
   invalidateWorkosSubCache,
@@ -295,21 +296,25 @@ export default ({ basePath, cubejs }) => {
     const { type, userId } = req.body || {};
 
     if (type === "user") {
-      invalidateUserCache(userId || null);
+      invalidateUserCache(userId || null, { broadcast: false });
       if (userId) {
-        mintedTokenCache.invalidate(userId);
+        mintedTokenCache.invalidate(userId, { broadcast: false });
       } else {
-        mintedTokenCache.invalidateAll();
+        mintedTokenCache.invalidateAll({ broadcast: false });
       }
+      void publishCacheInvalidation({ type: "user", userId: userId || null });
     } else if (type === "workos") {
-      invalidateWorkosSubCache(req.body.sub || null);
+      invalidateWorkosSubCache(req.body.sub || null, { broadcast: false });
+      void publishCacheInvalidation({ type: "workos", sub: req.body.sub || null });
     } else if (type === "rules") {
       invalidateRulesCache();
+      void publishCacheInvalidation({ type: "rules" });
     } else if (type === "all") {
-      invalidateUserCache(null);
-      invalidateWorkosSubCache(null);
+      invalidateUserCache(null, { broadcast: false });
+      invalidateWorkosSubCache(null, { broadcast: false });
       invalidateRulesCache();
-      mintedTokenCache.invalidateAll();
+      mintedTokenCache.invalidateAll({ broadcast: false });
+      void publishCacheInvalidation({ type: "all" });
     }
 
     res.json({ ok: true });

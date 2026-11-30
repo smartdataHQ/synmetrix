@@ -179,8 +179,10 @@ export function isOriginAllowed(origin, opts = {}) {
   if (LOOPBACK_ORIGIN_RE.test(origin)) return true;
   const candidates = [
     opts.publicUrl,
+    opts.resourceUrl,
     process.env.SITE_MCP_PUBLIC_URL,
     process.env.SYNMETRIX_PUBLIC_URL,
+    process.env.SITE_MCP_RESOURCE_URL,
     opts.oauthIssuer,
     process.env.FRAIOS_OAUTH_ISSUER,
     process.env.CXS2_URL,

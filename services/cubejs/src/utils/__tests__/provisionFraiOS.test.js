@@ -17,6 +17,9 @@ mock.module("../workosAuth.js", {
 
 const {
   provisionUserFromFraiOS,
+  getWorkosSubCacheEntry,
+  buildWorkosSubCacheKey,
+  invalidateUserCache,
   invalidateWorkosSubCache,
 } = await import("../dataSourceHelpers.js");
 
@@ -202,5 +205,196 @@ describe("provisionUserFromFraiOS", () => {
     });
 
     assert.equal(provisionCalls().length, 0);
+  });
+
+  it("re-runs ensureTeamMembership when same user switches partition (org-a -> org-b) instead of returning stale org-a cache hit", async () => {
+    const teamLookups = [];
+    const memberCreates = [];
+    fetchGraphQLMock.mock.mockImplementation(async (query, vars = {}) => {
+      if (query.includes("FindAccountByEmail")) {
+        return {
+          data: {
+            accounts: [{ id: "acc-multi", user_id: "user-uuid-multi", email: "multi@example.com" }],
+          },
+        };
+      }
+      if (query.includes("FindTeamByName")) {
+        teamLookups.push(vars.name);
+        return {
+          data: {
+            teams: [{ id: vars.name === "org-b" ? "team-b" : "team-a" }],
+          },
+        };
+      }
+      if (query.includes("CreateMember(")) {
+        memberCreates.push(vars.team_id);
+        return { data: { insert_members_one: { id: `member-${vars.team_id}` } } };
+      }
+      if (query.includes("CreateMemberRole")) {
+        return { data: { insert_member_roles_one: { id: "role-1" } } };
+      }
+      return { data: {} };
+    });
+
+    const userIdA = await provisionUserFromFraiOS({
+      userId: "fraios-multi-org",
+      email: "multi@example.com",
+      accountId: "org-a",
+      partition: "org-a",
+    });
+    assert.equal(userIdA, "user-uuid-multi");
+
+    // Second call with SAME org-a hits cache (no extra FindTeamByName)
+    await provisionUserFromFraiOS({
+      userId: "fraios-multi-org",
+      email: "multi@example.com",
+      accountId: "org-a",
+      partition: "  ORG-A  ",
+    });
+    assert.deepEqual(teamLookups, ["org-a"]);
+
+    // Switching to org-b within TTL MUST NOT hit org-a cache — must reconcile org-b membership!
+    const userIdB = await provisionUserFromFraiOS({
+      userId: "fraios-multi-org",
+      email: "multi@example.com",
+      accountId: "org-b",
+      partition: "org-b",
+    });
+    assert.equal(userIdB, "user-uuid-multi");
+    assert.deepEqual(teamLookups, ["org-a", "org-b"]);
+    assert.deepEqual(memberCreates, ["team-a", "team-b"]);
+
+    // Both composite keys are cached and evicted together by invalidateUserCache(userId)
+    assert.equal(
+      getWorkosSubCacheEntry(buildWorkosSubCacheKey("fraios-multi-org", "org-a", "member"))?.userId,
+      "user-uuid-multi",
+    );
+    assert.equal(
+      getWorkosSubCacheEntry(buildWorkosSubCacheKey("fraios-multi-org", "org-b", "member"))?.userId,
+      "user-uuid-multi",
+    );
+
+    invalidateUserCache("user-uuid-multi");
+    assert.equal(
+      getWorkosSubCacheEntry(buildWorkosSubCacheKey("fraios-multi-org", "org-a", "member")),
+      null,
+    );
+    assert.equal(
+      getWorkosSubCacheEntry(buildWorkosSubCacheKey("fraios-multi-org", "org-b", "member")),
+      null,
+    );
+  });
+
+  it("re-runs ensureTeamMembership when same user switches from member to admin role (row-type-pipeline) on same partition", async () => {
+    const roleGrants = [];
+    fetchGraphQLMock.mock.mockImplementation(async (query, vars = {}) => {
+      if (query.includes("FindAccountByEmail")) {
+        return {
+          data: {
+            accounts: [{ id: "acc-pipe", user_id: "user-uuid-pipe", email: "pipe@example.com" }],
+          },
+        };
+      }
+      if (query.includes("FindTeamByName")) {
+        return { data: { teams: [{ id: "team-a" }] } };
+      }
+      if (query.includes("CreateMember(")) {
+        return { data: { insert_members_one: null } };
+      }
+      if (query.includes("FindMember")) {
+        return {
+          data: {
+            members: [
+              { id: "member-pipe", member_roles: [{ id: "r-m", team_role: "member" }] },
+            ],
+          },
+        };
+      }
+      if (query.includes("CreateMemberRole")) {
+        roleGrants.push(vars.team_role);
+        return { data: { insert_member_roles_one: { id: "r-admin" } } };
+      }
+      return { data: {} };
+    });
+
+    // First call as regular member -> already has member role, no admin grant
+    await provisionUserFromFraiOS({
+      userId: "fraios-pipe",
+      email: "pipe@example.com",
+      accountId: "org-a",
+      partition: "org-a",
+      provider: "chat",
+    });
+    assert.deepEqual(roleGrants, []);
+
+    // Second call with provider="row-type-pipeline" (teamRole="admin") on SAME partition
+    // MUST bypass the member cache entry and grant admin role!
+    await provisionUserFromFraiOS({
+      userId: "fraios-pipe",
+      email: "pipe@example.com",
+      accountId: "org-a",
+      partition: "org-a",
+      provider: "row-type-pipeline",
+    });
+    assert.deepEqual(roleGrants, ["admin"]);
+
+    // invalidateWorkosSubCache with bare externalId evicts BOTH member and admin entries
+    invalidateWorkosSubCache("fraios-pipe");
+    assert.equal(
+      getWorkosSubCacheEntry(buildWorkosSubCacheKey("fraios-pipe", "org-a", "member")),
+      null,
+    );
+    assert.equal(
+      getWorkosSubCacheEntry(buildWorkosSubCacheKey("fraios-pipe", "org-a", "admin")),
+      null,
+    );
+  });
+
+  it("refuses to join or overwrite an existing team bound to a different settings.partition (fails closed 403)", async () => {
+    let createMemberCalls = 0;
+    fetchGraphQLMock.mock.mockImplementation(async (query) => {
+      if (query.includes("FindAccountByEmail")) {
+        return {
+          data: {
+            accounts: [{ id: "acc-hijack", user_id: "user-hijack", email: "u@org-a.com" }],
+          },
+        };
+      }
+      if (query.includes("FindTeamByName")) {
+        return {
+          data: {
+            teams: [
+              {
+                id: "team-victim",
+                user_id: "victim-owner",
+                settings: { partition: "org-b" },
+              },
+            ],
+          },
+        };
+      }
+      if (query.includes("CreateMember")) {
+        createMemberCalls++;
+        return { data: { insert_members_one: { id: "m-bad" } } };
+      }
+      return { data: {} };
+    });
+
+    await assert.rejects(
+      () =>
+        provisionUserFromFraiOS({
+          userId: "fraios-hijack",
+          email: "u@org-a.com",
+          accountId: "acc-org-a",
+          partition: "org-a",
+        }),
+      (err) => err.status === 403 && /partition/i.test(err.message),
+    );
+    assert.equal(createMemberCalls, 0, "must never add caller to a foreign-partition team");
+    assert.equal(
+      getWorkosSubCacheEntry(buildWorkosSubCacheKey("fraios-hijack", "org-a", "member")),
+      null,
+      "failed provisioning must not be cached",
+    );
   });
 });

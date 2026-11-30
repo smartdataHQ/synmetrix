@@ -47,6 +47,10 @@ services:
       AWS_S3_ACCESS_KEY_ID: ${SECRETS_AWS_S3_ACCESS_KEY_ID}
       AWS_S3_SECRET_ACCESS_KEY: ${SECRETS_AWS_S3_SECRET_ACCESS_KEY}
       AWS_S3_BUCKET_NAME: ${SECRETS_AWS_S3_BUCKET_NAME}
+      # On-prem Semantic Layer MCP public origin (required in production)
+      SITE_MCP_PUBLIC_URL: ${SITE_MCP_PUBLIC_URL:-}
+      # Hasura proxy WebSocket: fail closed for unauthenticated upgrades unless explicitly enabled
+      ALLOW_UNSCOPED_HASURA_WS: ${ALLOW_UNSCOPED_HASURA_WS:-false}
 
 volumes:
   pg_db_data:
