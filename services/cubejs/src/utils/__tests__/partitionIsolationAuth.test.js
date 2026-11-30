@@ -294,7 +294,14 @@ mock.module("../workosAuth.js", {
 const { checkAuth } = await import("../checkAuth.js");
 const { default: checkSqlAuth } = await import("../checkSqlAuth.js");
 const { mintHasuraToken } = await import("../mintHasuraToken.js");
-const { invalidateWorkosSubCache } = await import("../dataSourceHelpers.js");
+const {
+  findUserWithModelCode,
+  getWorkosSubCacheEntry,
+  invalidateUserCache,
+  invalidateWorkosSubCache,
+  setWorkosSubCacheEntry,
+} = await import("../dataSourceHelpers.js");
+const { teamMatchesPartition } = await import("../partitionScope.js");
 const { default: discover } = await import("../../routes/discover.js");
 const { default: metaAll } = await import("../../routes/metaAll.js");
 const { default: validateInBranch } = await import("../../routes/validateInBranch.js");
@@ -524,12 +531,73 @@ describe("Active-account partition isolation across CubeJS auth & routes", () =>
       });
     });
 
-    it("matches team by canonical team.name when team.settings.partition drifted", async () => {
+    it("BLOCKS renamed team.name from matching a different partition when settings.partition is set (prevents rename hijack)", async () => {
+      activeUserMembers = [
+        makeTeamMember({
+          teamId: TEAM_B,
+          teamName: "org-a", // attacker renamed Org B's team to "org-a"
+          partition: "org-b", // authoritative provisioned partition is still "org-b"
+          dsId: DS_B,
+          dsName: "db_b",
+          branchId: BR_B,
+          versionId: VER_B1,
+          fileId: FILE_B,
+          fileName: "org_b.yml",
+          code: SAMPLE_CUBE_B,
+        }),
+      ];
+      assert.equal(
+        teamMatchesPartition(
+          { name: "org-a", settings: { partition: "org-b" } },
+          "org-a",
+        ),
+        false,
+      );
+      assert.equal(
+        teamMatchesPartition(
+          { name: "org-a", settings: { partition: "org-b" } },
+          "org-b",
+        ),
+        true,
+      );
+
+      const token = await signFraiOSHS256({
+        userId: "fraios-multi",
+        email: "multi@example.com",
+        accountId: "acc-org-a",
+        partition: "org-a",
+      });
+      const req = {
+        headers: {
+          authorization: `Bearer ${token}`,
+          "x-hasura-datasource-id": DS_B,
+        },
+      };
+      await assert.rejects(() => checkAuth(req), (err) => {
+        assert.equal(err.status, 403);
+        return true;
+      });
+    });
+
+    it("falls back to canonical team.name ONLY when team.settings.partition is absent or blank", async () => {
+      assert.equal(
+        teamMatchesPartition({ name: "org-a", settings: {} }, "org-a"),
+        true,
+      );
+      assert.equal(
+        teamMatchesPartition({ name: "org-a", settings: { partition: "   " } }, "org-a"),
+        true,
+      );
+      assert.equal(
+        teamMatchesPartition({ name: "org-a", settings: null }, "org-a"),
+        true,
+      );
+
       activeUserMembers = [
         makeTeamMember({
           teamId: TEAM_A,
           teamName: "org-a",
-          partition: "legacy-old-slug",
+          partition: undefined, // legacy team without settings.partition
           dsId: DS_A,
           dsName: "db_a",
           branchId: BR_A,
@@ -1124,6 +1192,45 @@ describe("Active-account partition isolation across CubeJS auth & routes", () =>
         .setExpirationTime("5m")
         .sign(privateKey);
       assert.equal(realWorkosAuth.detectTokenType(token), "fraios");
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  // 6. invalidateUserCache (MEDIUM #14)
+  // -------------------------------------------------------------------------
+  describe("invalidateUserCache", () => {
+    it("evicts per-user modelCodeReads and matching workosSubCache entries without disturbing other users, and clears all when omitted", async () => {
+      invalidateUserCache();
+      fetchGraphQLMock.mock.resetCalls();
+
+      // Seed both users into modelCodeReads and workosSubCache
+      setWorkosSubCacheEntry("sub-u1", USER_MULTI, true);
+      setWorkosSubCacheEntry("sub-u2", USER_ORG_A_ONLY, true);
+
+      await findUserWithModelCode(USER_MULTI);
+      await findUserWithModelCode(USER_ORG_A_ONLY);
+      const callsAfterWarmup = fetchGraphQLMock.mock.callCount();
+
+      // Cache hit within 30s TTL: no extra GraphQL query
+      await findUserWithModelCode(USER_MULTI);
+      assert.equal(fetchGraphQLMock.mock.callCount(), callsAfterWarmup);
+
+      // Targeted invalidation for USER_MULTI evicts only USER_MULTI
+      invalidateUserCache(USER_MULTI);
+      assert.equal(getWorkosSubCacheEntry("sub-u1"), null);
+      assert.equal(getWorkosSubCacheEntry("sub-u2")?.userId, USER_ORG_A_ONLY);
+
+      // USER_ORG_A_ONLY still cached; USER_MULTI refetches
+      await findUserWithModelCode(USER_ORG_A_ONLY);
+      assert.equal(fetchGraphQLMock.mock.callCount(), callsAfterWarmup);
+      await findUserWithModelCode(USER_MULTI);
+      assert.equal(fetchGraphQLMock.mock.callCount(), callsAfterWarmup + 1);
+
+      // Global invalidation clears ALL users from both caches
+      invalidateUserCache();
+      assert.equal(getWorkosSubCacheEntry("sub-u2"), null);
+      await findUserWithModelCode(USER_ORG_A_ONLY);
+      assert.equal(fetchGraphQLMock.mock.callCount(), callsAfterWarmup + 2);
     });
   });
 });

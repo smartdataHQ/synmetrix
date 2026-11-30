@@ -3,6 +3,13 @@ import assert from "node:assert/strict";
 import express from "express";
 import { SignJWT, generateKeyPair, exportJWK, createLocalJWKSet } from "jose";
 import { createSiteMcpRouter } from "../server.js";
+import {
+  authenticateSiteMcpRequest,
+  buildProtectedResourceMetadata,
+  buildWwwAuthenticateHeader,
+  resolvePublicOrigin,
+  resolveResourceUrl,
+} from "../auth.js";
 
 describe("On-prem Semantic Layer /mcp/v1/manage", () => {
   let server;
@@ -310,5 +317,127 @@ describe("On-prem Semantic Layer /mcp/v1/manage", () => {
       { token }
     );
     assert.ok(promptGet.body.result.messages[0].content.text.includes("Add net revenue measure"));
+  });
+
+  it("refuses caller-supplied X-Forwarded-* headers for aud/origin in production when public URL env vars are unset", async () => {
+    const prevNodeEnv = process.env.NODE_ENV;
+    const prevPublic = process.env.SITE_MCP_PUBLIC_URL;
+    const prevSynmetrix = process.env.SYNMETRIX_PUBLIC_URL;
+    const prevResource = process.env.SITE_MCP_RESOURCE_URL;
+    delete process.env.SITE_MCP_PUBLIC_URL;
+    delete process.env.SYNMETRIX_PUBLIC_URL;
+    delete process.env.SITE_MCP_RESOURCE_URL;
+
+    const spoofedReq = {
+      protocol: "http",
+      query: {},
+      headers: {
+        host: "internal-pod:4000",
+        "x-forwarded-proto": "https",
+        "x-forwarded-host": "victim-site.example",
+      },
+    };
+
+    try {
+      // Dev/test fallback still resolves X-Forwarded-* when NODE_ENV !== "production"
+      process.env.NODE_ENV = "test";
+      assert.equal(resolvePublicOrigin(spoofedReq), "https://victim-site.example");
+      assert.equal(
+        resolveResourceUrl(spoofedReq),
+        "https://victim-site.example/mcp/v1/manage"
+      );
+
+      // Production MUST fail closed without trusting X-Forwarded-*
+      process.env.NODE_ENV = "production";
+      assert.equal(resolvePublicOrigin(spoofedReq), null);
+      assert.equal(resolveResourceUrl(spoofedReq), null);
+      assert.equal(buildProtectedResourceMetadata(spoofedReq), null);
+
+      const www = buildWwwAuthenticateHeader(spoofedReq, { readOnly: true });
+      assert.ok(!www.includes("victim-site.example"));
+      assert.ok(www.includes('realm="fraios-site-semantic-mcp"'));
+
+      const tokenForVictimSite = await signEs256Token({
+        aud: "https://victim-site.example/mcp/v1/manage",
+      });
+      const authRes = await authenticateSiteMcpRequest(
+        {
+          ...spoofedReq,
+          headers: {
+            ...spoofedReq.headers,
+            authorization: `Bearer ${tokenForVictimSite}`,
+          },
+        },
+        {
+          verifyOptions: {
+            jwks: localJwks,
+            siteId: SITE_ID,
+            requireEs256: true,
+          },
+        }
+      );
+      assert.equal(authRes.ok, false);
+      assert.equal(authRes.status, 500);
+
+      // Explicit SITE_MCP_PUBLIC_URL in production ignores spoofed X-Forwarded-Host
+      process.env.SITE_MCP_PUBLIC_URL = "https://real-site.example";
+      assert.equal(resolvePublicOrigin(spoofedReq), "https://real-site.example");
+      const mismatchRes = await authenticateSiteMcpRequest(
+        {
+          ...spoofedReq,
+          headers: {
+            ...spoofedReq.headers,
+            authorization: `Bearer ${tokenForVictimSite}`,
+          },
+        },
+        {
+          verifyOptions: {
+            jwks: localJwks,
+            siteId: SITE_ID,
+            requireEs256: true,
+          },
+        }
+      );
+      assert.equal(mismatchRes.ok, false);
+      assert.equal(mismatchRes.status, 401);
+
+      // PRM endpoint fails closed with 500 when unconfigured in production
+      delete process.env.SITE_MCP_PUBLIC_URL;
+      const unconfiguredApp = express();
+      unconfiguredApp.use(express.json());
+      unconfiguredApp.use(
+        createSiteMcpRouter({
+          oauthIssuer: OAUTH_ISSUER,
+          verifyOptions: {
+            jwks: localJwks,
+            siteId: SITE_ID,
+            requireEs256: true,
+          },
+        })
+      );
+      let unconfServer;
+      await new Promise((resolve) => {
+        unconfServer = unconfiguredApp.listen(0, "127.0.0.1", resolve);
+      });
+      try {
+        const unconfPort = unconfServer.address().port;
+        const prmRes = await fetch(
+          `http://127.0.0.1:${unconfPort}/.well-known/oauth-protected-resource/mcp/v1/manage`,
+          { headers: { "X-Forwarded-Proto": "https", "X-Forwarded-Host": "victim-site.example" } }
+        );
+        assert.equal(prmRes.status, 500);
+      } finally {
+        await new Promise((resolve) => unconfServer.close(resolve));
+      }
+    } finally {
+      if (prevNodeEnv === undefined) delete process.env.NODE_ENV;
+      else process.env.NODE_ENV = prevNodeEnv;
+      if (prevPublic === undefined) delete process.env.SITE_MCP_PUBLIC_URL;
+      else process.env.SITE_MCP_PUBLIC_URL = prevPublic;
+      if (prevSynmetrix === undefined) delete process.env.SYNMETRIX_PUBLIC_URL;
+      else process.env.SYNMETRIX_PUBLIC_URL = prevSynmetrix;
+      if (prevResource === undefined) delete process.env.SITE_MCP_RESOURCE_URL;
+      else process.env.SITE_MCP_RESOURCE_URL = prevResource;
+    }
   });
 });

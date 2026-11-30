@@ -425,7 +425,14 @@ export function createSiteMcpRouter(opts = {}) {
   router.get(SITE_MCP_PRM_PATH, (req, res) => {
     res.set("Access-Control-Allow-Origin", "*");
     res.set("Cache-Control", "no-store");
-    res.status(200).json(buildProtectedResourceMetadata(req, opts));
+    const metadata = buildProtectedResourceMetadata(req, opts);
+    if (!metadata) {
+      return res.status(500).json({
+        error:
+          "Site MCP resource URL is not configured (set SITE_MCP_PUBLIC_URL, SYNMETRIX_PUBLIC_URL, or SITE_MCP_RESOURCE_URL in production)",
+      });
+    }
+    return res.status(200).json(metadata);
   });
 
   router.options(SITE_MCP_PATH, (req, res) => {

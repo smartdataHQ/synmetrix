@@ -41,6 +41,13 @@ export function resolvePublicOrigin(req, explicitPublicUrl) {
   );
   if (configured) return configured;
 
+  // In production, refuse to derive public origin / JWT audience from
+  // caller-controlled X-Forwarded-* or Host headers (prevents cross-site token
+  // replay when public URL env vars are unset).
+  if (process.env.NODE_ENV === "production") {
+    return null;
+  }
+
   const proto =
     String(req.headers?.["x-forwarded-proto"] || req.protocol || "https")
       .split(",")[0]
@@ -63,6 +70,7 @@ export function resolveResourceUrl(req, opts = {}) {
       : `${explicit}${SITE_MCP_PATH}`;
   }
   const origin = resolvePublicOrigin(req, opts.publicUrl);
+  if (!origin) return null;
   return origin.endsWith(SITE_MCP_PATH) ? origin : `${origin}${SITE_MCP_PATH}`;
 }
 
@@ -77,6 +85,7 @@ export function resolveAuthorizationServerIssuer(opts = {}) {
 
 export function buildProtectedResourceMetadata(req, opts = {}) {
   const resource = resolveResourceUrl(req, opts);
+  if (!resource) return null;
   const issuer = resolveAuthorizationServerIssuer(opts);
   return {
     resource,
@@ -140,14 +149,20 @@ export function deriveAdvertisedScope({ readOnly }) {
 }
 
 export function buildWwwAuthenticateHeader(req, opts = {}) {
-  const origin = resolvePublicOrigin(req, opts.publicUrl);
-  const resourceMetadata = `${origin.replace(/\/mcp\/v1\/manage$/, "")}${SITE_MCP_PRM_PATH}`;
+  const directOrigin = resolvePublicOrigin(req, opts.publicUrl);
+  const fallbackResource = directOrigin ? null : resolveResourceUrl(req, opts);
+  const origin =
+    directOrigin ||
+    (fallbackResource
+      ? fallbackResource.replace(/\/mcp\/v1\/manage$/, "")
+      : null);
   const scope = deriveAdvertisedScope({ readOnly: Boolean(opts.readOnly) });
-  const parts = [
-    'realm="fraios-site-semantic-mcp"',
-    `resource_metadata="${sanitizeHeaderParam(resourceMetadata)}"`,
-    `scope="${sanitizeHeaderParam(scope)}"`,
-  ];
+  const parts = ['realm="fraios-site-semantic-mcp"'];
+  if (origin) {
+    const resourceMetadata = `${origin.replace(/\/mcp\/v1\/manage$/, "")}${SITE_MCP_PRM_PATH}`;
+    parts.push(`resource_metadata="${sanitizeHeaderParam(resourceMetadata)}"`);
+  }
+  parts.push(`scope="${sanitizeHeaderParam(scope)}"`);
   if (opts.error) {
     parts.push(`error="${sanitizeHeaderParam(opts.error)}"`);
     if (opts.errorDescription) {
@@ -306,6 +321,15 @@ export async function authenticateSiteMcpRequest(req, opts = {}) {
   }
 
   const expectedResource = resolveResourceUrl(req, opts);
+  if (!expectedResource) {
+    return {
+      ok: false,
+      status: 500,
+      code: -32603,
+      message:
+        "Site MCP resource URL is not configured (set SITE_MCP_PUBLIC_URL, SYNMETRIX_PUBLIC_URL, or SITE_MCP_RESOURCE_URL in production)",
+    };
+  }
   if (!audienceMatches(payload.aud, expectedResource)) {
     return {
       ok: false,

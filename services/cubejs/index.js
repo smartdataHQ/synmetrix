@@ -217,15 +217,9 @@ const shutdown = async () => {
 process.once("SIGTERM", shutdown);
 process.once("SIGINT", shutdown);
 
-// WebSocket proxy: forward /v1/graphql upgrade requests to Hasura (T016)
+// WebSocket proxy: guard /v1/graphql upgrade requests before forwarding to Hasura (T016)
 server.on("upgrade", (req, socket, head) => {
-  if (req.url === "/v1/graphql" && hasuraProxy.proxy) {
-    // Strip x-hasura-* headers on upgrade for security consistency
-    for (const name of Object.keys(req.headers)) {
-      if (/^x-hasura-/i.test(name)) {
-        delete req.headers[name];
-      }
-    }
-    hasuraProxy.proxy.upgrade(req, socket, head);
+  if (hasuraProxy.handleUpgrade) {
+    hasuraProxy.handleUpgrade(req, socket, head);
   }
 });

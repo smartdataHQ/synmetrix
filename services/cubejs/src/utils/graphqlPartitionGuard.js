@@ -124,6 +124,8 @@ const NESTED_INSERT_ARRAY_RELATIONS = new Map([
   ["dashboards", "dashboards"],
   ["members", "members"],
   ["datasources", "datasources"],
+  ["request_logs", "request_logs"],
+  ["request_event_logs", "request_event_logs"],
 ]);
 
 const NESTED_INSERT_OBJECT_RELATIONS = new Map([
@@ -136,7 +138,93 @@ const NESTED_INSERT_OBJECT_RELATIONS = new Map([
   ["access_list", "access_lists"],
   ["team", "teams"],
   ["user", "users"],
+  ["request_log", "request_logs"],
 ]);
+
+const TEAM_MUTATION_OPERATORS = [
+  "_set",
+  "_append",
+  "_prepend",
+  "_delete_key",
+  "_delete_elem",
+  "_delete_at_path",
+];
+
+const IMMUTABLE_TEAM_COLUMNS = new Set(["name", "settings"]);
+
+function containsKeyCaseInsensitive(value, targetLower, seen = new WeakSet()) {
+  if (value === null || value === undefined) return false;
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
+      try {
+        return containsKeyCaseInsensitive(JSON.parse(trimmed), targetLower, seen);
+      } catch {
+        return false;
+      }
+    }
+    return false;
+  }
+  if (typeof value !== "object") return false;
+  if (seen.has(value)) return false;
+  seen.add(value);
+  if (Array.isArray(value)) {
+    return value.some((item) =>
+      containsKeyCaseInsensitive(item, targetLower, seen),
+    );
+  }
+  for (const [k, v] of Object.entries(value)) {
+    if (k.trim().toLowerCase() === targetLower) return true;
+    if (containsKeyCaseInsensitive(v, targetLower, seen)) return true;
+  }
+  return false;
+}
+
+function rejectPartitionKeyInTeamAction(args, actionName) {
+  if (containsKeyCaseInsensitive(args, "partition")) {
+    throw new GraphQLPartitionError(
+      403,
+      `Action "${actionName}" cannot modify the immutable "partition" key`,
+    );
+  }
+}
+
+function rejectImmutableTeamMutation(tableName, opContainer, astNodes = null) {
+  if (tableName !== "teams") return;
+  if (opContainer && typeof opContainer === "object" && !Array.isArray(opContainer)) {
+    for (const op of TEAM_MUTATION_OPERATORS) {
+      const payload = opContainer[op];
+      if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+        continue;
+      }
+      for (const col of Object.keys(payload)) {
+        if (IMMUTABLE_TEAM_COLUMNS.has(col.toLowerCase())) {
+          throw new GraphQLPartitionError(
+            403,
+            `Modifying team "${col}" via "${op}" is not permitted under a partition-scoped token`,
+          );
+        }
+      }
+    }
+  }
+  if (Array.isArray(astNodes)) {
+    for (const node of astNodes) {
+      const opName = node?.name?.value;
+      if (!TEAM_MUTATION_OPERATORS.includes(opName)) continue;
+      if (node.value?.kind === Kind.OBJECT) {
+        for (const field of node.value.fields || []) {
+          const col = field?.name?.value || "";
+          if (IMMUTABLE_TEAM_COLUMNS.has(col.toLowerCase())) {
+            throw new GraphQLPartitionError(
+              403,
+              `Modifying team "${col}" via "${opName}" is not permitted under a partition-scoped token`,
+            );
+          }
+        }
+      }
+    }
+  }
+}
 
 // Hasura Actions exposed to `role: user` in services/hasura/metadata/actions.yaml
 const ACTION_VALIDATORS = {
@@ -191,9 +279,11 @@ const ACTION_VALIDATORS = {
   },
   update_team_settings: async (args, ctx) => {
     requireAllowedTeam(args.team_id, ctx);
+    rejectPartitionKeyInTeamAction(args, "update_team_settings");
   },
   update_team_properties: async (args, ctx) => {
     requireAllowedTeam(args.team_id, ctx);
+    rejectPartitionKeyInTeamAction(args, "update_team_properties");
   },
   update_member_properties: async (args, ctx) => {
     await requireOwnedRecord("members", args.member_id, ctx);
@@ -650,10 +740,10 @@ function cloneAst(node) {
   return JSON.parse(JSON.stringify(node));
 }
 
-function sanitizeWhereObject(obj, ctx) {
+function sanitizeWhereObject(obj, ctx, opts = {}) {
   if (!obj || typeof obj !== "object") return obj;
   if (Array.isArray(obj)) {
-    return obj.map((item) => sanitizeWhereObject(item, ctx));
+    return obj.map((item) => sanitizeWhereObject(item, ctx, opts));
   }
   const out = {};
   for (const [key, val] of Object.entries(obj)) {
@@ -661,6 +751,12 @@ function sanitizeWhereObject(obj, ctx) {
       throw new GraphQLPartitionError(
         403,
         "Operator _exists is not permitted under a partition-scoped token",
+      );
+    }
+    if (opts.forbidCreator && key === "creator") {
+      throw new GraphQLPartitionError(
+        403,
+        'Relationship "query_rewrite_rules.creator" is not permitted under a partition-scoped token',
       );
     }
     if (
@@ -674,12 +770,12 @@ function sanitizeWhereObject(obj, ctx) {
     }
     if (key === "_and" || key === "_or") {
       out[key] = Array.isArray(val)
-        ? val.map((item) => sanitizeWhereObject(item, ctx))
-        : sanitizeWhereObject(val, ctx);
+        ? val.map((item) => sanitizeWhereObject(item, ctx, opts))
+        : sanitizeWhereObject(val, ctx, opts);
       continue;
     }
     if (key === "_not") {
-      out[key] = sanitizeWhereObject(val, ctx);
+      out[key] = sanitizeWhereObject(val, ctx, opts);
       continue;
     }
     if (
@@ -705,7 +801,7 @@ function sanitizeWhereObject(obj, ctx) {
   return out;
 }
 
-function sanitizeWhereAstNode(node, ctx) {
+function sanitizeWhereAstNode(node, ctx, opts = {}) {
   if (!node) return node;
   if (node.kind === Kind.VARIABLE) {
     const varName = node.name.value;
@@ -713,18 +809,23 @@ function sanitizeWhereAstNode(node, ctx) {
       Object.prototype.hasOwnProperty.call(ctx.variables, varName) &&
       ctx.variables[varName] !== undefined
     ) {
-      ctx.variables[varName] = sanitizeWhereObject(ctx.variables[varName], ctx);
+      ctx.variables[varName] = sanitizeWhereObject(
+        ctx.variables[varName],
+        ctx,
+        opts,
+      );
     } else if (ctx.varDefaults.has(varName)) {
       const sanitizedDefault = sanitizeWhereObject(
         ctx.varDefaults.get(varName),
         ctx,
+        opts,
       );
       ctx.variables[varName] = sanitizedDefault;
     }
     return node;
   }
   if (node.kind === Kind.LIST) {
-    node.values = node.values.map((v) => sanitizeWhereAstNode(v, ctx));
+    node.values = node.values.map((v) => sanitizeWhereAstNode(v, ctx, opts));
     return node;
   }
   if (node.kind === Kind.OBJECT) {
@@ -734,6 +835,12 @@ function sanitizeWhereAstNode(node, ctx) {
         throw new GraphQLPartitionError(
           403,
           "Operator _exists is not permitted under a partition-scoped token",
+        );
+      }
+      if (opts.forbidCreator && key === "creator") {
+        throw new GraphQLPartitionError(
+          403,
+          'Relationship "query_rewrite_rules.creator" is not permitted under a partition-scoped token',
         );
       }
       if (
@@ -746,7 +853,7 @@ function sanitizeWhereAstNode(node, ctx) {
         );
       }
       if (key === "_and" || key === "_or" || key === "_not") {
-        field.value = sanitizeWhereAstNode(field.value, ctx);
+        field.value = sanitizeWhereAstNode(field.value, ctx, opts);
         continue;
       }
       if (TENANT_SCOPED_TABLES.has(key)) {
@@ -797,13 +904,19 @@ function sanitizeWhereAstNode(node, ctx) {
   return node;
 }
 
-function validateOrderByValue(val) {
+function validateOrderByValue(val, opts = {}) {
   if (!val || typeof val !== "object") return;
   if (Array.isArray(val)) {
-    for (const item of val) validateOrderByValue(item);
+    for (const item of val) validateOrderByValue(item, opts);
     return;
   }
   for (const [key, child] of Object.entries(val)) {
+    if (opts.forbidCreator && key === "creator") {
+      throw new GraphQLPartitionError(
+        403,
+        'Relationship "query_rewrite_rules.creator" is not permitted under a partition-scoped token',
+      );
+    }
     if (
       key.endsWith("_aggregate") &&
       TENANT_SCOPED_TABLES.has(key.slice(0, -"_aggregate".length))
@@ -819,7 +932,7 @@ function validateOrderByValue(val) {
   }
 }
 
-function checkOrderByArgument(fieldNode, ctx) {
+function checkOrderByArgument(fieldNode, ctx, opts = {}) {
   const orderByArg = (fieldNode.arguments || []).find(
     (a) => a.name.value === "order_by",
   );
@@ -829,7 +942,7 @@ function checkOrderByArgument(fieldNode, ctx) {
     ctx.variables,
     ctx.varDefaults,
   );
-  validateOrderByValue(resolved);
+  validateOrderByValue(resolved, opts);
 }
 
 function wrapWhereVariable(varName, tableName, predicate, ctx) {
@@ -873,19 +986,20 @@ function injectWhereOnField(fieldNode, tableName, ctx) {
   if (ctx.rewrittenFields.has(fieldNode)) return;
   ctx.rewrittenFields.add(fieldNode);
 
-  checkOrderByArgument(fieldNode, ctx);
+  const whereOpts = { forbidCreator: tableName === "query_rewrite_rules" };
+  checkOrderByArgument(fieldNode, ctx, whereOpts);
 
   const predicate = buildPartitionPredicate(tableName, ctx);
   if (predicate === undefined) {
     throw new GraphQLPartitionError(403, `Unsupported table "${tableName}"`);
   }
   if (predicate === null) {
-    // Platform-global read-only table: still sanitize any where clause for _exists / nested filters
+    // Platform-global read-only table: still sanitize any where clause for _exists / nested filters / creator
     const whereArg = (fieldNode.arguments || []).find(
       (a) => a.name.value === "where",
     );
     if (whereArg && whereArg.value.kind !== Kind.NULL) {
-      sanitizeWhereAstNode(whereArg.value, ctx);
+      sanitizeWhereAstNode(whereArg.value, ctx, whereOpts);
     }
     return;
   }
@@ -1142,15 +1256,25 @@ async function validateInsertObject(
   // Recursively validate nested array/object relationship inserts
   for (const [key, value] of Object.entries(obj)) {
     if (!value || typeof value !== "object") continue;
-    if (NESTED_INSERT_ARRAY_RELATIONS.has(key) && "data" in value) {
-      const childTable = NESTED_INSERT_ARRAY_RELATIONS.get(key);
-      const rows = Array.isArray(value.data) ? value.data : [value.data];
-      for (const row of rows) {
-        await validateInsertObject(childTable, row, ctx, tableName);
+    const isArrayRel = NESTED_INSERT_ARRAY_RELATIONS.has(key);
+    const isObjectRel = NESTED_INSERT_OBJECT_RELATIONS.has(key);
+    if (isArrayRel || isObjectRel) {
+      if (value.on_conflict !== undefined && value.on_conflict !== null) {
+        throw new GraphQLPartitionError(
+          403,
+          `Nested "on_conflict" on "${key}" is not permitted under a partition-scoped token`,
+        );
       }
-    } else if (NESTED_INSERT_OBJECT_RELATIONS.has(key) && "data" in value) {
-      const childTable = NESTED_INSERT_OBJECT_RELATIONS.get(key);
-      await validateInsertObject(childTable, value.data, ctx, tableName);
+      if (isArrayRel && "data" in value) {
+        const childTable = NESTED_INSERT_ARRAY_RELATIONS.get(key);
+        const rows = Array.isArray(value.data) ? value.data : [value.data];
+        for (const row of rows) {
+          await validateInsertObject(childTable, row, ctx, tableName);
+        }
+      } else if (isObjectRel && "data" in value) {
+        const childTable = NESTED_INSERT_OBJECT_RELATIONS.get(key);
+        await validateInsertObject(childTable, value.data, ctx, tableName);
+      }
     }
   }
 }
@@ -1158,23 +1282,50 @@ async function validateInsertObject(
 /**
  * Recursively walk nested selection sets inside Hasura table results and
  * inject partition `where` predicates on every nested array relationship
- * (e.g. `user { datasources { id } }`, `team { members { user { teams { id } } } }`).
+ * (e.g. `user { datasources { id } }`, `team { members { user { teams { id } } } }`),
+ * and reject unscoped `query_rewrite_rules.creator` traversal.
  */
-function scopeNestedSelectionSet(selectionSet, ctx, activeFragments) {
+function scopeNestedSelectionSet(
+  selectionSet,
+  ctx,
+  activeFragments,
+  currentTable = null,
+) {
   if (!selectionSet?.selections) return;
   for (const sel of selectionSet.selections) {
     if (sel.kind === Kind.FIELD) {
       const fieldName = sel.name.value;
       if (fieldName.startsWith("__")) continue;
+      if (currentTable === "query_rewrite_rules" && fieldName === "creator") {
+        throw new GraphQLPartitionError(
+          403,
+          'Relationship "query_rewrite_rules.creator" is not permitted under a partition-scoped token',
+        );
+      }
       if (sel.selectionSet) {
         const nestedTable = NESTED_ARRAY_RELATION_TABLE.get(fieldName);
         if (nestedTable) {
           injectWhereOnField(sel, nestedTable, ctx);
         }
-        scopeNestedSelectionSet(sel.selectionSet, ctx, activeFragments);
+        const nextTable =
+          nestedTable ||
+          (currentTable === "query_rewrite_rules" && fieldName === "nodes"
+            ? "query_rewrite_rules"
+            : null);
+        scopeNestedSelectionSet(
+          sel.selectionSet,
+          ctx,
+          activeFragments,
+          nextTable,
+        );
       }
     } else if (sel.kind === Kind.INLINE_FRAGMENT) {
-      scopeNestedSelectionSet(sel.selectionSet, ctx, activeFragments);
+      scopeNestedSelectionSet(
+        sel.selectionSet,
+        ctx,
+        activeFragments,
+        currentTable,
+      );
     } else if (sel.kind === Kind.FRAGMENT_SPREAD) {
       const fragName = sel.name.value;
       if (activeFragments.has(fragName)) {
@@ -1189,7 +1340,12 @@ function scopeNestedSelectionSet(selectionSet, ctx, activeFragments) {
       }
       ctx.usedFragments.add(fragName);
       activeFragments.add(fragName);
-      scopeNestedSelectionSet(frag.selectionSet, ctx, activeFragments);
+      scopeNestedSelectionSet(
+        frag.selectionSet,
+        ctx,
+        activeFragments,
+        currentTable,
+      );
       activeFragments.delete(fragName);
     }
   }
@@ -1280,7 +1436,7 @@ async function handleQueryRootField(fieldNode, ctx) {
     }
     const args = resolveFieldArgs(fieldNode, ctx.variables, ctx.varDefaults);
     await requireOwnedRecord(tableName, args.id, ctx);
-    scopeNestedSelectionSet(fieldNode.selectionSet, ctx, new Set());
+    scopeNestedSelectionSet(fieldNode.selectionSet, ctx, new Set(), tableName);
     return;
   }
 
@@ -1294,14 +1450,14 @@ async function handleQueryRootField(fieldNode, ctx) {
       );
     }
     injectWhereOnField(fieldNode, tableName, ctx);
-    scopeNestedSelectionSet(fieldNode.selectionSet, ctx, new Set());
+    scopeNestedSelectionSet(fieldNode.selectionSet, ctx, new Set(), tableName);
     return;
   }
 
   // <table> list query
   if (ALL_KNOWN_TABLES.has(name)) {
     injectWhereOnField(fieldNode, name, ctx);
-    scopeNestedSelectionSet(fieldNode.selectionSet, ctx, new Set());
+    scopeNestedSelectionSet(fieldNode.selectionSet, ctx, new Set(), name);
     return;
   }
 
@@ -1364,6 +1520,7 @@ async function handleMutationRootField(fieldNode, ctx) {
       );
     }
     await requireOwnedRecord(tableName, pkId, ctx);
+    rejectImmutableTeamMutation(tableName, args, fieldNode.arguments);
     await validateMutationForeignKeys(tableName, args._set, ctx);
     await validateMutationForeignKeys(tableName, args._append, ctx);
     await validateMutationForeignKeys(tableName, args._prepend, ctx);
@@ -1405,6 +1562,7 @@ async function handleMutationRootField(fieldNode, ctx) {
         if (!item || typeof item !== "object" || Array.isArray(item)) {
           throw new GraphQLPartitionError(400, "Invalid update entry");
         }
+        rejectImmutableTeamMutation(tableName, item);
         await validateMutationForeignKeys(tableName, item._set, ctx);
         await validateMutationForeignKeys(tableName, item._append, ctx);
         await validateMutationForeignKeys(tableName, item._prepend, ctx);
@@ -1423,6 +1581,11 @@ async function handleMutationRootField(fieldNode, ctx) {
         if (!resolved || typeof resolved !== "object" || Array.isArray(resolved)) {
           throw new GraphQLPartitionError(400, "Invalid update entry");
         }
+        rejectImmutableTeamMutation(
+          tableName,
+          resolved,
+          elem.kind === Kind.OBJECT ? elem.fields : null,
+        );
         await validateMutationForeignKeys(tableName, resolved._set, ctx);
         await validateMutationForeignKeys(tableName, resolved._append, ctx);
         await validateMutationForeignKeys(tableName, resolved._prepend, ctx);
@@ -1489,6 +1652,7 @@ async function handleMutationRootField(fieldNode, ctx) {
       );
     }
     const args = resolveFieldArgs(fieldNode, ctx.variables, ctx.varDefaults);
+    rejectImmutableTeamMutation(tableName, args, fieldNode.arguments);
     await validateMutationForeignKeys(tableName, args._set, ctx);
     await validateMutationForeignKeys(tableName, args._append, ctx);
     await validateMutationForeignKeys(tableName, args._prepend, ctx);

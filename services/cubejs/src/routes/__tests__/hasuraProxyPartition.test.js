@@ -1,5 +1,6 @@
 import { describe, it, mock, before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
+import http from "node:http";
 import express from "express";
 import { SignJWT } from "jose";
 import jwt from "jsonwebtoken";
@@ -170,9 +171,11 @@ describe("Hasura proxy (/v1/graphql) active-account partition isolation", () => 
   let mockHasuraServer;
   let mockHasuraUrl;
   let forwardedRequests = [];
+  let forwardedWsUpgrades = [];
+  let lookupOwnership;
 
   before(async () => {
-    // Upstream mock Hasura server (records every request that gets past the proxy)
+    // Upstream mock Hasura server (records every HTTP and WS request that gets past the proxy)
     const hasuraApp = express();
     hasuraApp.use(express.json());
     hasuraApp.all("/v1/graphql", (req, res) => {
@@ -189,8 +192,21 @@ describe("Hasura proxy (/v1/graphql) active-account partition isolation", () => 
         resolve();
       });
     });
+    mockHasuraServer.on("upgrade", (req, socket) => {
+      forwardedWsUpgrades.push({
+        url: req.url,
+        headers: { ...req.headers },
+      });
+      socket.write(
+        "HTTP/1.1 101 Switching Protocols\r\n" +
+          "Upgrade: websocket\r\n" +
+          "Connection: Upgrade\r\n" +
+          "\r\n",
+      );
+      socket.end();
+    });
 
-    const lookupOwnership = async (tableName, id) => {
+    lookupOwnership = async (tableName, id) => {
       const tableMap = RECORD_OWNERS[tableName] || {};
       if (!Object.prototype.hasOwnProperty.call(tableMap, id)) {
         return { exists: false, teamIds: [] };
@@ -204,18 +220,21 @@ describe("Hasura proxy (/v1/graphql) active-account partition isolation", () => 
 
     const proxyApp = express();
     // Mounted BEFORE express.json() — matches index.js production ordering!
-    proxyApp.use(
-      createHasuraProxy({
-        hasuraEndpoint: `${mockHasuraUrl}/v1/graphql`,
-        lookupOwnership,
-      }),
-    );
+    const hasuraProxy = createHasuraProxy({
+      hasuraEndpoint: `${mockHasuraUrl}/v1/graphql`,
+      lookupOwnership,
+    });
+    proxyApp.use(hasuraProxy);
 
     await new Promise((resolve) => {
       proxyServer = proxyApp.listen(0, "127.0.0.1", () => {
         proxyUrl = `http://127.0.0.1:${proxyServer.address().port}`;
         resolve();
       });
+    });
+    // Wire guarded WebSocket upgrade handler exactly like index.js
+    proxyServer.on("upgrade", (req, socket, head) => {
+      hasuraProxy.handleUpgrade(req, socket, head);
     });
   });
 
@@ -227,6 +246,7 @@ describe("Hasura proxy (/v1/graphql) active-account partition isolation", () => 
   beforeEach(() => {
     activeUserMembers = [memberA, memberB];
     forwardedRequests = [];
+    forwardedWsUpgrades = [];
     invalidateWorkosSubCache(null);
     mintedTokenCache.invalidateAll();
   });
@@ -854,5 +874,440 @@ describe("Hasura proxy (/v1/graphql) active-account partition isolation", () => 
     assert.equal(res.status, 200);
     assert.equal(forwardedRequests.length, 1);
     assert.equal(forwardedRequests[0].body.query, "query { teams { id name } }");
+  });
+
+  // -------------------------------------------------------------------------
+  // Red-Team Finding #1: Prevent update_teams* rename & settings.partition hijack
+  // -------------------------------------------------------------------------
+  it("BLOCKS update_teams* touching name or settings (AST inline, variables, defaults, all jsonb ops) and partition keys in team Actions", async () => {
+    const token = await signFraiOS({
+      userId: "fraios-multi",
+      email: "multi@example.com",
+      accountId: "acc-org-a",
+      partition: "org-a",
+    });
+
+    const blockedTeamMutations = [
+      // update_teams_by_pk inline _set.name / _set.settings
+      { query: `mutation { update_teams_by_pk(pk_columns: { id: "${TEAM_A}" }, _set: { name: "org-b" }) { id } }` },
+      { query: `mutation { update_teams_by_pk(pk_columns: { id: "${TEAM_A}" }, _set: { settings: { partition: "org-b" } }) { id } }` },
+      // update_teams_by_pk via variable and variable default
+      {
+        query: `mutation ($id: uuid!, $s: teams_set_input!) { update_teams_by_pk(pk_columns: { id: $id }, _set: $s) { id } }`,
+        variables: { id: TEAM_A, s: { name: "org-b" } },
+      },
+      {
+        query: `mutation ($id: uuid!, $s: teams_set_input = { settings: { partition: "org-b" } }) { update_teams_by_pk(pk_columns: { id: $id }, _set: $s) { id } }`,
+        variables: { id: TEAM_A },
+      },
+      // update_teams_by_pk JSONB operators (_append, _prepend, _delete_key, _delete_elem, _delete_at_path)
+      { query: `mutation { update_teams_by_pk(pk_columns: { id: "${TEAM_A}" }, _append: { settings: { partition: "org-b" } }) { id } }` },
+      { query: `mutation { update_teams_by_pk(pk_columns: { id: "${TEAM_A}" }, _prepend: { settings: { partition: "org-b" } }) { id } }` },
+      { query: `mutation { update_teams_by_pk(pk_columns: { id: "${TEAM_A}" }, _delete_key: { settings: "partition" }) { id } }` },
+      { query: `mutation { update_teams_by_pk(pk_columns: { id: "${TEAM_A}" }, _delete_elem: { settings: 0 }) { id } }` },
+      { query: `mutation { update_teams_by_pk(pk_columns: { id: "${TEAM_A}" }, _delete_at_path: { settings: ["partition"] }) { id } }` },
+      // bulk update_teams
+      { query: `mutation { update_teams(where: {}, _set: { name: "org-b" }) { affected_rows } }` },
+      { query: `mutation ($a: teams_append_input!) { update_teams(where: {}, _append: $a) { affected_rows } }`, variables: { a: { settings: { partition: "org-b" } } } },
+      // update_teams_many inline list and variable
+      { query: `mutation { update_teams_many(updates: [{ where: {}, _set: { name: "org-b" } }]) { affected_rows } }` },
+      {
+        query: `mutation ($u: [teams_updates!]!) { update_teams_many(updates: $u) { affected_rows } }`,
+        variables: { u: [{ where: {}, _delete_key: { settings: "partition" } }] },
+      },
+      // update_team_settings Action with partition key (case-insensitive, inline, variable, nested)
+      { query: `mutation { update_team_settings(team_id: "${TEAM_A}", settings: { partition: "org-b" }) { code } }` },
+      {
+        query: `mutation ($t: uuid!, $s: jsonb!) { update_team_settings(team_id: $t, settings: $s) { code } }`,
+        variables: { t: TEAM_A, s: { PARTITION: "org-b" } },
+      },
+      {
+        query: `mutation ($t: uuid!, $s: jsonb!) { update_team_settings(team_id: $t, settings: $s) { code } }`,
+        variables: { t: TEAM_A, s: { " Partition ": null } },
+      },
+      {
+        query: `mutation ($t: uuid!, $s: jsonb!) { update_team_settings(team_id: $t, settings: $s) { code } }`,
+        variables: { t: TEAM_A, s: { nested: { partition: "org-b" } } },
+      },
+      // update_team_properties Action with partition key (case-insensitive, inline, variable, nested)
+      { query: `mutation { update_team_properties(team_id: "${TEAM_A}", properties: { partition: "org-b" }) { success } }` },
+      {
+        query: `mutation ($t: uuid!, $p: jsonb!) { update_team_properties(team_id: $t, properties: $p) { success } }`,
+        variables: { t: TEAM_A, p: { Partition: null } },
+      },
+      {
+        query: `mutation ($t: uuid!, $p: jsonb!) { update_team_properties(team_id: $t, properties: $p) { success } }`,
+        variables: { t: TEAM_A, p: { deep: [{ PARTITION: "org-b" }] } },
+      },
+    ];
+
+    for (const op of blockedTeamMutations) {
+      const res = await gqlPost(op, token);
+      assert.equal(res.status, 403, `Expected 403 for ${op.query}, got ${res.status}`);
+    }
+    assert.equal(forwardedRequests.length, 0);
+
+    // Non-partition update_team_settings on own Org A team still succeeds
+    const okRes = await gqlPost(
+      {
+        query: `mutation ($t: uuid!, $s: jsonb!) { update_team_settings(team_id: $t, settings: $s) { code } }`,
+        variables: { t: TEAM_A, s: { default_models: { opt_out: ["semantic_events"] } } },
+      },
+      token,
+    );
+    assert.equal(okRes.status, 200);
+    assert.equal(forwardedRequests.length, 1);
+  });
+
+  // -------------------------------------------------------------------------
+  // Red-Team Finding #2: Close nested insert on_conflict bypass
+  // -------------------------------------------------------------------------
+  it("BLOCKS nested array-relation and object-relation on_conflict in inserts (inline AST, variables, defaults, deep nesting)", async () => {
+    const token = await signFraiOS({
+      userId: "fraios-multi",
+      email: "multi@example.com",
+      accountId: "acc-org-a",
+      partition: "org-a",
+    });
+
+    const nestedOnConflictOps = [
+      // Inline AST array-relation nested on_conflict (upsert without partition where)
+      {
+        query: `mutation {
+          insert_versions_one(object: {
+            branch_id: "${BR_A}",
+            checksum: "x",
+            dataschemas: {
+              data: [{ name: "a.yml", code: "x", datasource_id: "${DS_A}" }],
+              on_conflict: { constraint: dataschemas_datasource_id_name_key, update_columns: [code] }
+            }
+          }) { id }
+        }`,
+      },
+      // Inline AST nested on_conflict carrying _exists blind oracle
+      {
+        query: `mutation {
+          insert_versions_one(object: {
+            branch_id: "${BR_A}",
+            checksum: "x",
+            dataschemas: {
+              data: [{ name: "a.yml", code: "x", datasource_id: "${DS_A}" }],
+              on_conflict: {
+                constraint: dataschemas_pkey,
+                update_columns: [code],
+                where: { _exists: { _table: { name: "dataschemas" }, _where: {} } }
+              }
+            }
+          }) { id }
+        }`,
+      },
+      // Variable $obj containing nested on_conflict
+      {
+        query: `mutation ($obj: versions_insert_input!) { insert_versions_one(object: $obj) { id } }`,
+        variables: {
+          obj: {
+            branch_id: BR_A,
+            checksum: "x",
+            dataschemas: {
+              data: [{ name: "a.yml", code: "x", datasource_id: DS_A }],
+              on_conflict: { constraint: "dataschemas_pkey", update_columns: ["code"] },
+            },
+          },
+        },
+      },
+      // Nested variable $oc inside inline object
+      {
+        query: `mutation ($oc: dataschemas_on_conflict) {
+          insert_versions_one(object: {
+            branch_id: "${BR_A}",
+            checksum: "x",
+            dataschemas: {
+              data: [{ name: "a.yml", code: "x", datasource_id: "${DS_A}" }],
+              on_conflict: $oc
+            }
+          }) { id }
+        }`,
+        variables: { oc: { constraint: "dataschemas_pkey", update_columns: ["code"] } },
+      },
+      // Variable default $oc
+      {
+        query: `mutation ($oc: dataschemas_on_conflict = { constraint: dataschemas_pkey, update_columns: [code] }) {
+          insert_versions_one(object: {
+            branch_id: "${BR_A}",
+            checksum: "x",
+            dataschemas: {
+              data: [{ name: "a.yml", code: "x", datasource_id: "${DS_A}" }],
+              on_conflict: $oc
+            }
+          }) { id }
+        }`,
+      },
+      // Bulk insert_versions where 2nd object carries nested on_conflict
+      {
+        query: `mutation ($objects: [versions_insert_input!]!) { insert_versions(objects: $objects) { affected_rows } }`,
+        variables: {
+          objects: [
+            { branch_id: BR_A, checksum: "ok" },
+            {
+              branch_id: BR_A,
+              checksum: "evil",
+              dataschemas: {
+                data: [{ name: "a.yml", code: "x", datasource_id: DS_A }],
+                on_conflict: { constraint: "dataschemas_pkey", update_columns: ["code"] },
+              },
+            },
+          ],
+        },
+      },
+      // 3-level deep nested insert (datasources -> branches -> versions -> dataschemas -> on_conflict)
+      {
+        query: `mutation ($obj: datasources_insert_input!) { insert_datasources_one(object: $obj) { id } }`,
+        variables: {
+          obj: {
+            team_id: TEAM_A,
+            name: "ds",
+            db_type: "postgres",
+            db_params: {},
+            branches: {
+              data: [
+                {
+                  name: "main",
+                  versions: {
+                    data: [
+                      {
+                        checksum: "c",
+                        dataschemas: {
+                          data: [{ name: "a.yml", code: "x", datasource_id: DS_A }],
+                          on_conflict: { constraint: "dataschemas_pkey", update_columns: ["code"] },
+                        },
+                      },
+                    ],
+                  },
+                },
+              ],
+            },
+          },
+        },
+      },
+      // Object-relation nested on_conflict
+      {
+        query: `mutation ($obj: pinned_items_insert_input!) { insert_pinned_items_one(object: $obj) { id } }`,
+        variables: {
+          obj: {
+            dashboard_id: DASH_A,
+            dashboard: {
+              data: { team_id: TEAM_A, name: "d" },
+              on_conflict: { constraint: "dashboards_pkey", update_columns: ["name"] },
+            },
+          },
+        },
+      },
+    ];
+
+    for (const op of nestedOnConflictOps) {
+      const res = await gqlPost(op, token);
+      assert.equal(res.status, 403, `Expected 403 for nested on_conflict ${op.query}, got ${res.status}`);
+    }
+    assert.equal(forwardedRequests.length, 0);
+  });
+
+  // -------------------------------------------------------------------------
+  // Red-Team Finding #3: Close /v1/graphql WebSocket upgrade bypass
+  // -------------------------------------------------------------------------
+  it("BLOCKS /v1/graphql WebSocket upgrades for fraiOS, WorkOS, partition-pinned Hasura, invalid, and unauthenticated clients while allowing verified unscoped Hasura UI tokens", async () => {
+    const attemptWsUpgrade = (port, path, headers = {}) =>
+      new Promise((resolve, reject) => {
+        const req = http.request({
+          hostname: "127.0.0.1",
+          port,
+          path,
+          method: "GET",
+          headers: {
+            Connection: "Upgrade",
+            Upgrade: "websocket",
+            "Sec-WebSocket-Key": "dGhlIHNhbXBsZSBub25jZQ==",
+            "Sec-WebSocket-Version": "13",
+            ...headers,
+          },
+        });
+        req.on("upgrade", (res, socket) => {
+          socket.destroy();
+          resolve({ status: res.statusCode, upgraded: true, body: "" });
+        });
+        req.on("response", (res) => {
+          const chunks = [];
+          res.on("data", (c) => chunks.push(c));
+          res.on("end", () => {
+            resolve({
+              status: res.statusCode,
+              upgraded: false,
+              body: Buffer.concat(chunks).toString("utf8"),
+            });
+          });
+        });
+        req.on("error", reject);
+        req.end();
+      });
+
+    const proxyPort = proxyServer.address().port;
+
+    // First send a legacy unscoped HTTP POST request so http-proxy-middleware
+    // runs once — verifies `ws: false` prevents auto-subscribing an unguarded
+    // upgrade listener on the server!
+    const nativeHasura = await mintHasuraToken(USER_ORG_A_ONLY);
+    const warmup = await gqlPost({ query: `{ teams { id } }` }, nativeHasura);
+    assert.equal(warmup.status, 200);
+
+    const fraiosToken = await signFraiOS({
+      userId: "fraios-multi",
+      email: "multi@example.com",
+      accountId: "acc-org-a",
+      partition: "org-a",
+    });
+    const fakeWorkosToken = `${Buffer.from(JSON.stringify({ alg: "RS256", typ: "JWT" })).toString("base64url")}.${Buffer.from(JSON.stringify({ sub: "workos-multi", partition: "org-a" })).toString("base64url")}.sig`;
+    const pinnedHasura = await mintHasuraToken(USER_MULTI, { partition: "org-a" });
+
+    // 1. FraiOS token -> 403
+    assert.equal(
+      (await attemptWsUpgrade(proxyPort, "/v1/graphql", { Authorization: `Bearer ${fraiosToken}` })).status,
+      403,
+    );
+    // 2. WorkOS token -> 403
+    assert.equal(
+      (await attemptWsUpgrade(proxyPort, "/v1/graphql", { Authorization: `Bearer ${fakeWorkosToken}` })).status,
+      403,
+    );
+    // 3. Partition-pinned minted Hasura JWT -> 403
+    assert.equal(
+      (await attemptWsUpgrade(proxyPort, "/v1/graphql", { Authorization: `Bearer ${pinnedHasura}` })).status,
+      403,
+    );
+    // 4. Forged/invalid HS256 JWT -> 403
+    const forged = jwt.sign({ hasura: { "x-hasura-user-id": USER_MULTI } }, "wrong-secret");
+    assert.equal(
+      (await attemptWsUpgrade(proxyPort, "/v1/graphql", { Authorization: `Bearer ${forged}` })).status,
+      403,
+    );
+    // 5. Malformed Authorization header -> 401
+    assert.equal(
+      (await attemptWsUpgrade(proxyPort, "/v1/graphql", { Authorization: "Bearer not-a-jwt" })).status,
+      401,
+    );
+    // 6. Missing Authorization header (graphql-ws connection_init bypass) -> 403 by default
+    assert.equal(
+      (await attemptWsUpgrade(proxyPort, "/v1/graphql")).status,
+      403,
+    );
+    // 7. Query-string evasion (/v1/graphql?bypass=1) -> 403
+    assert.equal(
+      (await attemptWsUpgrade(proxyPort, "/v1/graphql?bypass=1", { Authorization: `Bearer ${pinnedHasura}` })).status,
+      403,
+    );
+    assert.equal(
+      (await attemptWsUpgrade(proxyPort, "/v1/graphql?bypass=1")).status,
+      403,
+    );
+    assert.equal(forwardedWsUpgrades.length, 0, "Zero unauthorized WS upgrades may reach Hasura");
+
+    // 8. Verified unscoped native Hasura HS256 UI token -> 101 AND x-hasura-* stripped
+    const okWs = await attemptWsUpgrade(proxyPort, "/v1/graphql", {
+      Authorization: `Bearer ${nativeHasura}`,
+      "x-hasura-admin-secret": "spoofed",
+      "x-hasura-role": "admin",
+    });
+    assert.equal(okWs.upgraded, true);
+    assert.equal(okWs.status, 101);
+    assert.equal(forwardedWsUpgrades.length, 1);
+    assert.equal(forwardedWsUpgrades[0].headers["x-hasura-admin-secret"], undefined);
+    assert.equal(forwardedWsUpgrades[0].headers["x-hasura-role"], undefined);
+
+    // 9. Explicit opt-in allowUnscopedWs: true permits unauthenticated upgrade
+    //    while STILL rejecting partition-pinned tokens when Authorization is sent
+    const optInApp = express();
+    const optInProxy = createHasuraProxy({
+      hasuraEndpoint: `${mockHasuraUrl}/v1/graphql`,
+      lookupOwnership,
+      allowUnscopedWs: true,
+    });
+    optInApp.use(optInProxy);
+    let optInServer;
+    await new Promise((resolve) => {
+      optInServer = optInApp.listen(0, "127.0.0.1", resolve);
+    });
+    optInServer.on("upgrade", (req, socket, head) => {
+      optInProxy.handleUpgrade(req, socket, head);
+    });
+    try {
+      const optInPort = optInServer.address().port;
+      const pinnedStillBlocked = await attemptWsUpgrade(optInPort, "/v1/graphql", {
+        Authorization: `Bearer ${pinnedHasura}`,
+      });
+      assert.equal(pinnedStillBlocked.status, 403);
+
+      const unauthAllowed = await attemptWsUpgrade(optInPort, "/v1/graphql");
+      assert.equal(unauthAllowed.upgraded, true);
+      assert.equal(unauthAllowed.status, 101);
+    } finally {
+      await new Promise((resolve) => optInServer.close(resolve));
+    }
+  });
+
+  // -------------------------------------------------------------------------
+  // Red-Team Finding #6: Block query_rewrite_rules.creator traversal
+  // -------------------------------------------------------------------------
+  it("BLOCKS query_rewrite_rules.creator traversal via selection, alias, _by_pk, _aggregate nodes, fragments, where, and order_by", async () => {
+    const token = await signFraiOS({
+      userId: "fraios-multi",
+      email: "multi@example.com",
+      accountId: "acc-org-a",
+      partition: "org-a",
+    });
+
+    const ruleId = "cccc1111-cccc-4ccc-8ccc-cccccccccccc";
+    const blockedQueries = [
+      // Direct selection
+      { query: `query { query_rewrite_rules { id creator { id display_name account { email } } } }` },
+      // Aliased selection
+      { query: `query { query_rewrite_rules { id author: creator { id } } }` },
+      // _by_pk selection
+      { query: `query ($id: uuid!) { query_rewrite_rules_by_pk(id: $id) { id creator { id } } }`, variables: { id: ruleId } },
+      // _aggregate nodes selection
+      { query: `query { query_rewrite_rules_aggregate { nodes { id creator { id display_name } } } }` },
+      // Inline fragment
+      { query: `query { query_rewrite_rules { ... on query_rewrite_rules { creator { id } } } }` },
+      // Named fragment
+      { query: `query { query_rewrite_rules { ...Leak } } fragment Leak on query_rewrite_rules { creator { id } }` },
+      // Inline fragment inside _aggregate nodes
+      { query: `query { query_rewrite_rules_aggregate { ... on query_rewrite_rules_aggregate { nodes { ... on query_rewrite_rules { creator { id } } } } } }` },
+      // where filter blind oracle (inline)
+      { query: `query { query_rewrite_rules(where: { creator: { account: { email: { _ilike: "%admin%" } } } }) { id } }` },
+      // where filter blind oracle (nested _and + variable)
+      {
+        query: `query ($w: query_rewrite_rules_bool_exp) { query_rewrite_rules(where: $w) { id } }`,
+        variables: { w: { _and: [{ creator: { display_name: { _ilike: "a%" } } }] } },
+      },
+      // order_by side-channel
+      { query: `query { query_rewrite_rules(order_by: { creator: { display_name: asc } }) { id } }` },
+    ];
+
+    for (const op of blockedQueries) {
+      const res = await gqlPost(op, token);
+      assert.equal(res.status, 403, `Expected 403 for ${op.query}, got ${res.status}`);
+    }
+    assert.equal(forwardedRequests.length, 0);
+
+    // Legitimate query_rewrite_rules query without creator still succeeds
+    const okRes = await gqlPost(
+      {
+        query: `query {
+          query_rewrite_rules(order_by: { cube_name: asc }) {
+            id cube_name dimension property_source property_key operator
+          }
+        }`,
+      },
+      token,
+    );
+    assert.equal(okRes.status, 200);
+    assert.equal(forwardedRequests.length, 1);
   });
 });

@@ -96,16 +96,31 @@ export default function createHasuraProxy(config = {}) {
 
   const router = express.Router();
 
-  // --- Proxy middleware (http-proxy-middleware) for legacy unscoped Hasura tokens + WS ---
+  // --- Proxy middleware (http-proxy-middleware) for legacy unscoped Hasura tokens ---
+  // NOTE: `ws: false` disables http-proxy-middleware's lazy auto-subscription to
+  // `server.on('upgrade')` on the first HTTP request, ensuring EVERY WebSocket
+  // upgrade MUST pass through `handleUpgrade` below (which still uses
+  // `proxy.upgrade()` after strict auth & partition-isolation checks).
   const proxy = createProxyMiddleware({
     target: hasuraOrigin,
     changeOrigin: true,
-    ws: true,
+    ws: false,
     // Don't let http-proxy-middleware handle errors with HTML
     selfHandleResponse: false,
     on: {
       proxyReq: (proxyReq) => {
         // Strip all x-hasura-* headers (security boundary — R9)
+        const headerNames = proxyReq.getHeaderNames
+          ? proxyReq.getHeaderNames()
+          : Object.keys(proxyReq.getHeaders?.() || {});
+        for (const name of headerNames) {
+          if (/^x-hasura-/i.test(name)) {
+            proxyReq.removeHeader(name);
+          }
+        }
+      },
+      proxyReqWs: (proxyReq) => {
+        // Defense-in-depth: strip all x-hasura-* headers on WebSocket upgrades too
         const headerNames = proxyReq.getHeaderNames
           ? proxyReq.getHeaderNames()
           : Object.keys(proxyReq.getHeaders?.() || {});
@@ -320,11 +335,161 @@ export default function createHasuraProxy(config = {}) {
     }
   }
 
+  function rejectUpgrade(socket, statusCode, statusText, message) {
+    if (!socket || socket.destroyed) return;
+    const body = JSON.stringify({ error: message });
+    const response = [
+      `HTTP/1.1 ${statusCode} ${statusText}`,
+      "Content-Type: application/json",
+      `Content-Length: ${Buffer.byteLength(body)}`,
+      "Connection: close",
+      "",
+      body,
+    ].join("\r\n");
+    try {
+      if (socket.writable) {
+        socket.end(response, () => {
+          if (!socket.destroyed) socket.destroy();
+        });
+      } else {
+        socket.destroy();
+      }
+    } catch {
+      try {
+        socket.destroy();
+      } catch {
+        // ignore
+      }
+    }
+  }
+
+  /**
+   * Guard `/v1/graphql` WebSocket upgrades so fraiOS, WorkOS, and
+   * partition-pinned minted Hasura JWTs cannot bypass `enforceGraphQLPartition`
+   * over WebSocket (including via `graphql-ws` `connection_init` after an
+   * unauthenticated upgrade).
+   */
+  function handleUpgrade(req, socket, head) {
+    let pathname;
+    try {
+      pathname = new URL(req.url || "/", "http://localhost").pathname;
+    } catch {
+      rejectUpgrade(socket, 400, "Bad Request", "Invalid upgrade URL");
+      return;
+    }
+    if (pathname !== "/v1/graphql" && !pathname.startsWith("/v1/graphql/")) {
+      return;
+    }
+
+    // Strip all x-hasura-* headers on upgrade (security boundary — R9)
+    for (const name of Object.keys(req.headers || {})) {
+      if (/^x-hasura-/i.test(name)) {
+        delete req.headers[name];
+      }
+    }
+
+    const authHeader =
+      req.headers?.authorization !== undefined
+        ? req.headers.authorization
+        : req.headers?.Authorization;
+
+    if (authHeader !== undefined) {
+      if (typeof authHeader !== "string" || !authHeader.startsWith("Bearer ")) {
+        rejectUpgrade(
+          socket,
+          401,
+          "Unauthorized",
+          "Valid Bearer token required for /v1/graphql WebSocket upgrade",
+        );
+        return;
+      }
+      const token = authHeader.slice(7);
+      if (token.split(".").length !== 3) {
+        rejectUpgrade(socket, 401, "Unauthorized", "Invalid token format");
+        return;
+      }
+
+      const tokenType = detectTokenType(token);
+      if (tokenType === "workos" || tokenType === "fraios") {
+        rejectUpgrade(
+          socket,
+          403,
+          "Forbidden",
+          "WebSocket upgrades on /v1/graphql are not permitted for partition-scoped tokens",
+        );
+        return;
+      }
+
+      const {
+        JWT_KEY,
+        JWT_ALGORITHM = "HS256",
+        JWT_CLAIMS_NAMESPACE = "hasura",
+      } = process.env;
+      if (!JWT_KEY) {
+        rejectUpgrade(socket, 403, "Forbidden", "Token verification failed");
+        return;
+      }
+      let verifiedPayload;
+      try {
+        verifiedPayload = jwt.verify(token, JWT_KEY, {
+          algorithms: [JWT_ALGORITHM],
+        });
+      } catch {
+        rejectUpgrade(socket, 403, "Forbidden", "Token verification failed");
+        return;
+      }
+
+      if (
+        requiresPartitionIsolation({
+          tokenType: "hasura",
+          payload: verifiedPayload,
+        })
+      ) {
+        rejectUpgrade(
+          socket,
+          403,
+          "Forbidden",
+          "WebSocket upgrades on /v1/graphql are not permitted for partition-scoped tokens",
+        );
+        return;
+      }
+
+      const nsClaims =
+        verifiedPayload?.[JWT_CLAIMS_NAMESPACE] || verifiedPayload?.hasura;
+      if (!nsClaims?.["x-hasura-user-id"] && !verifiedPayload?.sub) {
+        rejectUpgrade(socket, 403, "Forbidden", "Token verification failed");
+        return;
+      }
+
+      proxy.upgrade(req, socket, head);
+      return;
+    }
+
+    // No Authorization header: graphql-ws clients defer auth to `connection_init`
+    // after upgrade, which would let a partition-pinned Hasura JWT bypass the
+    // GraphQL AST partition guard. Fail closed unless explicitly enabled.
+    const allowUnscopedWs =
+      config.allowUnscopedWs ??
+      String(process.env.ALLOW_UNSCOPED_HASURA_WS || "").toLowerCase() === "true";
+    if (!allowUnscopedWs) {
+      rejectUpgrade(
+        socket,
+        403,
+        "Forbidden",
+        "Unauthenticated WebSocket upgrades on /v1/graphql are disabled",
+      );
+      return;
+    }
+
+    proxy.upgrade(req, socket, head);
+  }
+
   // Mount auth + proxy on /v1/graphql only
   router.all("/v1/graphql", authMiddleware, proxy);
 
-  // Expose proxy for WebSocket upgrade handler
+  // Expose proxy and guarded WebSocket upgrade handler
   router.proxy = proxy;
+  router.handleUpgrade = handleUpgrade;
 
   return router;
 }

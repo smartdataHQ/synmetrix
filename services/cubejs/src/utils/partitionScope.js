@@ -54,9 +54,11 @@ export function extractTokenPartition(
 /**
  * Check whether a team belongs to the active partition.
  *
- * Matches canonical `team.name` (set by `deriveTeamName`) OR soft
- * `team.settings.partition` (back-compat / drifted settings), case-insensitive
- * and trimmed.
+ * When `team.settings.partition` is a non-empty string, it is authoritative and
+ * matches ONLY against `normalizePartition(team.settings.partition)` — a
+ * renamed `team.name` can never match a different partition. Only falls back to
+ * `normalizePartition(team.name)` when `team.settings.partition` is absent or
+ * empty (legacy teams provisioned before `settings.partition`).
  *
  * @param {{ name?: string, settings?: { partition?: string } | null } | null | undefined} team
  * @param {string | null | undefined} partition
@@ -65,9 +67,12 @@ export function extractTokenPartition(
 export function teamMatchesPartition(team, partition) {
   const target = normalizePartition(partition);
   if (!target || !team || typeof team !== "object") return false;
-  const teamName = normalizePartition(team.name);
   const settingsPartition = normalizePartition(team.settings?.partition);
-  return teamName === target || settingsPartition === target;
+  if (settingsPartition !== null) {
+    return settingsPartition === target;
+  }
+  const teamName = normalizePartition(team.name);
+  return teamName === target;
 }
 
 /**
