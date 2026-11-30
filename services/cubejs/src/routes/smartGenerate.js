@@ -45,6 +45,11 @@ import {
 } from "../utils/smart-generation/modelValidator.js";
 import { fetchClickHouseAliasColumnNames } from "../utils/smart-generation/clickHouseAliasColumns.js";
 import { assertNoDirectLegacyEnrichmentObject } from "../utils/legacyEnrichmentGuard.js";
+import {
+  escapeSqlStringLiteral,
+  rejectPartitionFilters,
+  resolveSharedClickHouseScope,
+} from "../utils/sharedClickHouseScope.js";
 
 function reorderProfileColumns(profiledTable) {
   if (!profiledTable?.columns || !(profiledTable.columns instanceof Map))
@@ -226,6 +231,14 @@ export default async (req, res, cubejs) => {
     });
   }
 
+  if (!dryRun && securityContext?.readOnlyMcp) {
+    return res.status(403).json({
+      code: "read_only_scope",
+      message:
+        "Read-only MCP token cannot persist generated models (use dryRun: true for preview).",
+    });
+  }
+
   // Dry runs (previews) stay open to members; saves need owner/admin.
   const denied = await authorizeBranchAccess({
     userId: securityContext.userId,
@@ -243,9 +256,17 @@ export default async (req, res, cubejs) => {
   let driver;
 
   try {
+    const chScope = resolveSharedClickHouseScope({
+      securityContext,
+      schema,
+      table,
+    });
     assertNoDirectLegacyEnrichmentObject(schema, table);
+    if (chScope.enforcePartition) {
+      rejectPartitionFilters(filters);
+    }
     const { userId } = securityContext;
-    const partition = securityContext.userScope?.dataSource?.partition || null;
+    const partition = chScope.partition;
     // 099 T087/T088 (FR-091): one tenant-attribution source of truth, shared by
     // the LLM call sites (enrich/advise emit billable `Connection Called`) and
     // the model lifecycle events (`Model Generated` / `Model Saved`). Hoisted so
@@ -256,8 +277,7 @@ export default async (req, res, cubejs) => {
       partition: tokenPayload.partition ?? null,
       userId,
     };
-    let internalTables =
-      securityContext.userScope?.dataSource?.internalTables || [];
+    let internalTables = chScope.internalTables;
     // 080: template-seeded generation targets the CANONICAL internal tables by
     // definition — force partition scoping for the target table even when the
     // team's internalTables setting doesn't enumerate it (tenancy is
@@ -308,6 +328,7 @@ export default async (req, res, cubejs) => {
       profiledTable = await profileTable(driver, schema, table, {
         partition,
         internalTables,
+        forcePartition: chScope.enforcePartition,
         filters: [...filters, ...ruleFilters],
         nestedFilters,
         emitter,
@@ -407,7 +428,7 @@ export default async (req, res, cubejs) => {
       ) {
         const where = [];
         if (partition)
-          where.push(`partition = '${String(partition).replace(/'/g, "''")}'`);
+          where.push(`partition = '${escapeSqlStringLiteral(partition)}'`);
         if (filters.length > 0) where.push(filtersToSqlConditions(filters));
         profiledTable.jsonPaths = new Set();
         for (const column of registryPathColumns) {
@@ -1310,7 +1331,7 @@ export default async (req, res, cubejs) => {
       await driver.release();
     }
 
-    res.status(500).json({
+    res.status(err.status || 500).json({
       code: "smart_generate_error",
       message: err.message || err,
     });

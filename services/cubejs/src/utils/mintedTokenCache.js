@@ -1,3 +1,5 @@
+import { publishCacheInvalidation } from "./cacheInvalidationPubSub.js";
+
 const MAX_SIZE = 1000;
 const BUFFER_SECONDS = 60;
 
@@ -44,8 +46,9 @@ export const mintedTokenCache = {
    * Invalidate a specific userId's cached token (both unscoped and any
    * partition-scoped cache entries for that user).
    * @param {string} userId
+   * @param {{ broadcast?: boolean }} [opts]
    */
-  invalidate(userId) {
+  invalidate(userId, opts = {}) {
     cache.delete(userId);
     const prefix = `${userId}::`;
     for (const key of cache.keys()) {
@@ -53,12 +56,19 @@ export const mintedTokenCache = {
         cache.delete(key);
       }
     }
+    if (opts.broadcast !== false) {
+      void publishCacheInvalidation({ type: "mintedToken", userId });
+    }
   },
 
   /**
    * Clear all cached tokens.
+   * @param {{ broadcast?: boolean }} [opts]
    */
-  invalidateAll() {
+  invalidateAll(opts = {}) {
     cache.clear();
+    if (opts.broadcast !== false) {
+      void publishCacheInvalidation({ type: "mintedToken", userId: null });
+    }
   },
 };

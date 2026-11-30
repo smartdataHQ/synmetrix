@@ -24,6 +24,10 @@
  * profile-table.
  */
 
+import {
+  escapeSqlStringLiteral,
+  resolveClickHousePartition,
+} from "../utils/sharedClickHouseScope.js";
 import tenantDriverFactory from "../utils/tenantDriverFactory.js";
 
 const IDENT = /^[A-Za-z_][A-Za-z0-9_]*$/;
@@ -93,7 +97,7 @@ export default async (req, res, cubejs) => {
 
   let driver;
   try {
-    const partition = securityContext.userScope?.dataSource?.partition || null;
+    const partition = resolveClickHousePartition(securityContext);
     if (!partition) {
       return res.status(403).json({
         code: 'discover_row_types_no_partition',
@@ -103,7 +107,7 @@ export default async (req, res, cubejs) => {
 
     driver = await tenantDriverFactory(cubejs)({ securityContext });
     const qualified = `${schema}.${table}`;
-    const partitionCond = `partition = '${escapeSql(partition)}'`;
+    const partitionCond = `partition = '${escapeSqlStringLiteral(partition)}'`;
     const disc = config.discriminator;
 
     // Discover the open-ended surfaces dynamically from the live DDL.
@@ -232,7 +236,7 @@ export default async (req, res, cubejs) => {
     return res.json({ table, rowTypes, cursor: null });
   } catch (err) {
     console.error('[discoverRowTypes]', err);
-    return res.status(500).json({
+    return res.status(err.status || 500).json({
       code: 'discover_row_types_error',
       message: err.message || String(err),
     });

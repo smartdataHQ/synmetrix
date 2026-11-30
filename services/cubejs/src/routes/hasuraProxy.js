@@ -16,6 +16,7 @@ import { hasuraTokenForUser } from "../utils/mintHasuraToken.js";
 import {
   extractTokenPartition,
   filterUserByPartition,
+  isReadOnlyMcpToken,
   requiresPartitionIsolation,
   resolveActivePartition,
 } from "../utils/partitionScope.js";
@@ -29,6 +30,24 @@ import {
 // Team lookup uses CubeJS _eq semantics (see research.md R7).
 
 const MAX_GRAPHQL_BODY_BYTES = 50 * 1024 * 1024; // 50MB (matches index.js)
+const GUARDED_HASURA_PATH_RE = /^\/+v1\/(?:graphql|ws)(?:\/|$)/;
+
+function normalizeHasuraUrl(rawUrl) {
+  const str = typeof rawUrl === "string" ? rawUrl : "/";
+  const qIdx = str.indexOf("?");
+  const rawPath = qIdx === -1 ? str : str.slice(0, qIdx);
+  const search = qIdx === -1 ? "" : str.slice(qIdx);
+  if (!rawPath.startsWith("/")) {
+    throw new Error("Invalid URL path");
+  }
+  const collapsedRaw =
+    "/" + rawPath.replace(/^\/+/, "").replace(/\/{2,}/g, "/");
+  const parsed = new URL(collapsedRaw, "http://localhost");
+  const collapsed = parsed.pathname.replace(/\/{2,}/g, "/");
+  const pathname =
+    collapsed.length > 1 ? collapsed.replace(/\/+$/, "") : collapsed;
+  return { pathname, search };
+}
 
 async function readJsonBody(req) {
   if (req.body !== undefined && req.body !== null) {
@@ -184,6 +203,7 @@ export default function createHasuraProxy(config = {}) {
       allowedTeamIds,
       allowedDatasourceIds,
       allowedBranchIds,
+      readOnly: isReadOnlyMcpToken(payload),
       ...(config.lookupOwnership
         ? { lookupOwnership: config.lookupOwnership }
         : {}),
@@ -209,7 +229,10 @@ export default function createHasuraProxy(config = {}) {
 
     let upstreamRes;
     try {
-      const targetUrl = `${hasuraOrigin}${req.originalUrl || req.url}`;
+      const { pathname, search } = normalizeHasuraUrl(
+        req.originalUrl || req.url,
+      );
+      const targetUrl = `${hasuraOrigin}${pathname}${search}`;
       upstreamRes = await doFetch(targetUrl, {
         method: "POST",
         headers: upstreamHeaders,
@@ -306,6 +329,8 @@ export default function createHasuraProxy(config = {}) {
       }
 
       // Legacy unscoped Hasura HS256 UI tokens pass through unchanged
+      const normalized = normalizeHasuraUrl(req.url || "/");
+      req.url = `${normalized.pathname}${normalized.search}`;
       return next();
     } catch (err) {
       if (err instanceof GraphQLPartitionError) {
@@ -364,22 +389,24 @@ export default function createHasuraProxy(config = {}) {
   }
 
   /**
-   * Guard `/v1/graphql` WebSocket upgrades so fraiOS, WorkOS, and
+   * Guard `/v1/graphql` and `/v1/ws` WebSocket upgrades so fraiOS, WorkOS, and
    * partition-pinned minted Hasura JWTs cannot bypass `enforceGraphQLPartition`
    * over WebSocket (including via `graphql-ws` `connection_init` after an
    * unauthenticated upgrade).
    */
   function handleUpgrade(req, socket, head) {
-    let pathname;
+    let normalized;
     try {
-      pathname = new URL(req.url || "/", "http://localhost").pathname;
+      normalized = normalizeHasuraUrl(req.url || "/");
     } catch {
       rejectUpgrade(socket, 400, "Bad Request", "Invalid upgrade URL");
       return;
     }
-    if (pathname !== "/v1/graphql" && !pathname.startsWith("/v1/graphql/")) {
+    const { pathname, search } = normalized;
+    if (!GUARDED_HASURA_PATH_RE.test(pathname)) {
       return;
     }
+    req.url = `${pathname}${search}`;
 
     // Strip all x-hasura-* headers on upgrade (security boundary — R9)
     for (const name of Object.keys(req.headers || {})) {
@@ -399,7 +426,7 @@ export default function createHasuraProxy(config = {}) {
           socket,
           401,
           "Unauthorized",
-          "Valid Bearer token required for /v1/graphql WebSocket upgrade",
+          `Valid Bearer token required for ${pathname} WebSocket upgrade`,
         );
         return;
       }
@@ -415,7 +442,7 @@ export default function createHasuraProxy(config = {}) {
           socket,
           403,
           "Forbidden",
-          "WebSocket upgrades on /v1/graphql are not permitted for partition-scoped tokens",
+          `WebSocket upgrades on ${pathname} are not permitted for partition-scoped tokens`,
         );
         return;
       }
@@ -449,7 +476,7 @@ export default function createHasuraProxy(config = {}) {
           socket,
           403,
           "Forbidden",
-          "WebSocket upgrades on /v1/graphql are not permitted for partition-scoped tokens",
+          `WebSocket upgrades on ${pathname} are not permitted for partition-scoped tokens`,
         );
         return;
       }
@@ -476,7 +503,7 @@ export default function createHasuraProxy(config = {}) {
         socket,
         403,
         "Forbidden",
-        "Unauthenticated WebSocket upgrades on /v1/graphql are disabled",
+        `Unauthenticated WebSocket upgrades on ${pathname} are disabled`,
       );
       return;
     }
@@ -484,8 +511,8 @@ export default function createHasuraProxy(config = {}) {
     proxy.upgrade(req, socket, head);
   }
 
-  // Mount auth + proxy on /v1/graphql only
-  router.all("/v1/graphql", authMiddleware, proxy);
+  // Mount auth + proxy on /v1/graphql, /v1/graphql/, /v1/ws, /v1/ws/ (and subpaths)
+  router.all(GUARDED_HASURA_PATH_RE, authMiddleware, proxy);
 
   // Expose proxy and guarded WebSocket upgrade handler
   router.proxy = proxy;

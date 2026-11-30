@@ -292,9 +292,13 @@ const ACTION_VALIDATORS = {
     requireAllowedDatasource(args.datasource_id, ctx);
     requireAllowedTeam(args.target_team_id, ctx);
   },
-  // Platform-global config gated by isPortalAdmin in Actions (no tenant row)
-  manage_query_rewrite_rule: async () => {},
   // Cross-tenant/platform actions explicitly forbidden under partition-scoped tokens
+  manage_query_rewrite_rule: async () => {
+    throw new GraphQLPartitionError(
+      403,
+      "Action manage_query_rewrite_rule is not permitted under a partition-scoped token",
+    );
+  },
   list_all_teams: async () => {
     throw new GraphQLPartitionError(
       403,
@@ -362,7 +366,7 @@ export function buildPartitionPredicate(tableName, { allowedTeamIds, userId }) {
   }
 }
 
-const OWNERSHIP_QUERIES = {
+export const OWNERSHIP_QUERIES = {
   versions: {
     query: `query ResolveVersionOwner($id: uuid!) { versions_by_pk(id: $id) { id branch { datasource { team_id } } } }`,
     extract: (data) => {
@@ -532,7 +536,17 @@ export async function defaultLookupRecordOwnership(tableName, id) {
     throw new GraphQLPartitionError(403, `Unsupported table "${tableName}"`);
   }
   const res = await fetchGraphQL(spec.query, { id });
-  return spec.extract(res?.data);
+  if (
+    (Array.isArray(res?.errors) && res.errors.length > 0) ||
+    !res?.data ||
+    typeof res.data !== "object"
+  ) {
+    throw new GraphQLPartitionError(
+      503,
+      "Unable to verify resource partition ownership",
+    );
+  }
+  return spec.extract(res.data);
 }
 
 function isNonEmptyString(val) {
@@ -683,11 +697,84 @@ function jsonToAstValue(value) {
   return { kind: Kind.NULL };
 }
 
+const FORBIDDEN_VARIABLE_NAMES = new Set([
+  "__proto__",
+  "constructor",
+  "prototype",
+]);
+
+function assertSafeVariableName(name) {
+  if (typeof name !== "string" || FORBIDDEN_VARIABLE_NAMES.has(name)) {
+    throw new GraphQLPartitionError(
+      400,
+      `Invalid GraphQL variable name "$${String(name)}"`,
+    );
+  }
+}
+
+function setVariable(variables, name, value) {
+  assertSafeVariableName(name);
+  Object.defineProperty(variables, name, {
+    value,
+    writable: true,
+    enumerable: true,
+    configurable: true,
+  });
+}
+
+function setOwnProp(obj, key, value) {
+  Object.defineProperty(obj, key, {
+    value,
+    writable: true,
+    enumerable: true,
+    configurable: true,
+  });
+}
+
+function cloneVariablesSafe(rawVariables) {
+  const out = Object.create(null);
+  if (!rawVariables) return out;
+  for (const key of Object.keys(rawVariables)) {
+    assertSafeVariableName(key);
+    setVariable(out, key, structuredClone(rawVariables[key]));
+  }
+  return out;
+}
+
+function finalizeVariablesObject(variables) {
+  const out = {};
+  for (const key of Object.keys(variables)) {
+    assertSafeVariableName(key);
+    setOwnProp(out, key, variables[key]);
+  }
+  return out;
+}
+
+function assertNoForbiddenVariablesInAst(node) {
+  if (!node || typeof node !== "object") return;
+  if (Array.isArray(node)) {
+    for (const item of node) assertNoForbiddenVariablesInAst(item);
+    return;
+  }
+  if (node.kind === Kind.VARIABLE) {
+    assertSafeVariableName(node.name?.value);
+  } else if (node.kind === Kind.VARIABLE_DEFINITION) {
+    assertSafeVariableName(node.variable?.name?.value);
+  }
+  for (const [key, val] of Object.entries(node)) {
+    if (key === "loc") continue;
+    if (val && typeof val === "object") {
+      assertNoForbiddenVariablesInAst(val);
+    }
+  }
+}
+
 function resolveValueNode(node, variables, varDefaults) {
   if (!node) return undefined;
   switch (node.kind) {
     case Kind.VARIABLE: {
       const name = node.name.value;
+      assertSafeVariableName(name);
       if (
         variables &&
         Object.prototype.hasOwnProperty.call(variables, name) &&
@@ -715,10 +802,10 @@ function resolveValueNode(node, variables, varDefaults) {
     case Kind.OBJECT: {
       const out = {};
       for (const field of node.fields) {
-        out[field.name.value] = resolveValueNode(
-          field.value,
-          variables,
-          varDefaults,
+        setOwnProp(
+          out,
+          field.name.value,
+          resolveValueNode(field.value, variables, varDefaults),
         );
       }
       return out;
@@ -731,7 +818,11 @@ function resolveValueNode(node, variables, varDefaults) {
 function resolveFieldArgs(fieldNode, variables, varDefaults) {
   const args = {};
   for (const arg of fieldNode.arguments || []) {
-    args[arg.name.value] = resolveValueNode(arg.value, variables, varDefaults);
+    setOwnProp(
+      args,
+      arg.name.value,
+      resolveValueNode(arg.value, variables, varDefaults),
+    );
   }
   return args;
 }
@@ -747,6 +838,12 @@ function sanitizeWhereObject(obj, ctx, opts = {}) {
   }
   const out = {};
   for (const [key, val] of Object.entries(obj)) {
+    if (FORBIDDEN_VARIABLE_NAMES.has(key)) {
+      throw new GraphQLPartitionError(
+        400,
+        `Invalid where predicate key "${key}"`,
+      );
+    }
     if (key === "_exists") {
       throw new GraphQLPartitionError(
         403,
@@ -769,13 +866,17 @@ function sanitizeWhereObject(obj, ctx, opts = {}) {
       );
     }
     if (key === "_and" || key === "_or") {
-      out[key] = Array.isArray(val)
-        ? val.map((item) => sanitizeWhereObject(item, ctx, opts))
-        : sanitizeWhereObject(val, ctx, opts);
+      setOwnProp(
+        out,
+        key,
+        Array.isArray(val)
+          ? val.map((item) => sanitizeWhereObject(item, ctx, opts))
+          : sanitizeWhereObject(val, ctx, opts),
+      );
       continue;
     }
     if (key === "_not") {
-      out[key] = sanitizeWhereObject(val, ctx, opts);
+      setOwnProp(out, key, sanitizeWhereObject(val, ctx, opts));
       continue;
     }
     if (
@@ -786,17 +887,19 @@ function sanitizeWhereObject(obj, ctx, opts = {}) {
     ) {
       const sanitizedNested = sanitizeWhereObject(val, ctx);
       const nestedPred = buildPartitionPredicate(key, ctx);
-      out[key] = nestedPred
-        ? { _and: [nestedPred, sanitizedNested] }
-        : sanitizedNested;
+      setOwnProp(
+        out,
+        key,
+        nestedPred ? { _and: [nestedPred, sanitizedNested] } : sanitizedNested,
+      );
       continue;
     }
     if (val && typeof val === "object" && !Array.isArray(val)) {
       // Recurse into object relationship filters (e.g. user, account, datasource, branch, etc.)
-      out[key] = sanitizeWhereObject(val, ctx);
+      setOwnProp(out, key, sanitizeWhereObject(val, ctx));
       continue;
     }
-    out[key] = val;
+    setOwnProp(out, key, val);
   }
   return out;
 }
@@ -805,14 +908,15 @@ function sanitizeWhereAstNode(node, ctx, opts = {}) {
   if (!node) return node;
   if (node.kind === Kind.VARIABLE) {
     const varName = node.name.value;
+    assertSafeVariableName(varName);
     if (
       Object.prototype.hasOwnProperty.call(ctx.variables, varName) &&
       ctx.variables[varName] !== undefined
     ) {
-      ctx.variables[varName] = sanitizeWhereObject(
-        ctx.variables[varName],
-        ctx,
-        opts,
+      setVariable(
+        ctx.variables,
+        varName,
+        sanitizeWhereObject(ctx.variables[varName], ctx, opts),
       );
     } else if (ctx.varDefaults.has(varName)) {
       const sanitizedDefault = sanitizeWhereObject(
@@ -820,7 +924,7 @@ function sanitizeWhereAstNode(node, ctx, opts = {}) {
         ctx,
         opts,
       );
-      ctx.variables[varName] = sanitizedDefault;
+      setVariable(ctx.variables, varName, sanitizedDefault);
     }
     return node;
   }
@@ -946,6 +1050,7 @@ function checkOrderByArgument(fieldNode, ctx, opts = {}) {
 }
 
 function wrapWhereVariable(varName, tableName, predicate, ctx) {
+  assertSafeVariableName(varName);
   if (ctx.wrappedBoolExpVars.has(varName)) {
     if (ctx.wrappedBoolExpVars.get(varName) !== tableName) {
       throw new GraphQLPartitionError(
@@ -975,10 +1080,13 @@ function wrapWhereVariable(varName, tableName, predicate, ctx) {
     );
   }
   const sanitized = existing ? sanitizeWhereObject(existing, ctx) : null;
-  ctx.variables[varName] =
+  setVariable(
+    ctx.variables,
+    varName,
     sanitized && Object.keys(sanitized).length > 0
       ? { _and: [predicate, sanitized] }
-      : predicate;
+      : predicate,
+  );
   ctx.wrappedBoolExpVars.set(varName, tableName);
 }
 
@@ -1062,6 +1170,7 @@ function injectOnConflictWhere(fieldNode, tableName, ctx) {
 
   if (conflictArg.value.kind === Kind.VARIABLE) {
     const varName = conflictArg.value.name.value;
+    assertSafeVariableName(varName);
     const key = `on_conflict:${varName}`;
     if (ctx.wrappedBoolExpVars.has(key)) {
       if (ctx.wrappedBoolExpVars.get(key) !== tableName) {
@@ -1080,13 +1189,13 @@ function injectOnConflictWhere(fieldNode, tableName, ctx) {
     if (!existing || typeof existing !== "object" || Array.isArray(existing)) {
       throw new GraphQLPartitionError(400, "Invalid on_conflict argument");
     }
-    ctx.variables[varName] = {
+    setVariable(ctx.variables, varName, {
       ...existing,
       where:
         existing.where && typeof existing.where === "object"
           ? { _and: [predicate, sanitizeWhereObject(existing.where, ctx)] }
           : predicate,
-    };
+    });
     ctx.wrappedBoolExpVars.set(key, tableName);
     return;
   }
@@ -1225,6 +1334,12 @@ async function validateInsertObject(
       requireAllowedDatasource(obj.datasource_id, ctx);
       if (obj.team_id !== undefined) {
         requireAllowedTeam(obj.team_id, ctx);
+      }
+      if (obj.user_id !== undefined && obj.user_id !== ctx.userId) {
+        throw new GraphQLPartitionError(
+          403,
+          "Access denied: sql_credentials user_id must match the authenticated caller",
+        );
       }
       break;
     case "explorations":
@@ -1549,6 +1664,7 @@ async function handleMutationRootField(fieldNode, ctx) {
     }
     if (updatesArg.value.kind === Kind.VARIABLE) {
       const varName = updatesArg.value.name.value;
+      assertSafeVariableName(varName);
       const items = resolveValueNode(
         updatesArg.value,
         ctx.variables,
@@ -1574,7 +1690,7 @@ async function handleMutationRootField(fieldNode, ctx) {
               : predicate,
         });
       }
-      ctx.variables[varName] = rewrittenItems;
+      setVariable(ctx.variables, varName, rewrittenItems);
     } else if (updatesArg.value.kind === Kind.LIST) {
       for (const elem of updatesArg.value.values) {
         const resolved = resolveValueNode(elem, ctx.variables, ctx.varDefaults);
@@ -1591,13 +1707,13 @@ async function handleMutationRootField(fieldNode, ctx) {
         await validateMutationForeignKeys(tableName, resolved._prepend, ctx);
         if (elem.kind === Kind.VARIABLE) {
           const vName = elem.name.value;
-          ctx.variables[vName] = {
+          setVariable(ctx.variables, vName, {
             ...resolved,
             where:
               resolved.where && typeof resolved.where === "object"
                 ? { _and: [predicate, sanitizeWhereObject(resolved.where, ctx)] }
                 : predicate,
-          };
+          });
         } else if (elem.kind === Kind.OBJECT) {
           const whereField = elem.fields.find((f) => f.name.value === "where");
           if (!whereField) {
@@ -1609,7 +1725,7 @@ async function handleMutationRootField(fieldNode, ctx) {
           } else if (whereField.value.kind === Kind.VARIABLE) {
             wrapWhereVariable(
               whereField.value.name.value,
-              tableName,
+              tableName === "users" ? "users:self" : tableName,
               predicate,
               ctx,
             );
@@ -1742,6 +1858,7 @@ async function enforceSingleGraphQLPayload(
     allowedDatasourceIds,
     allowedBranchIds,
     lookupOwnership = defaultLookupRecordOwnership,
+    readOnly = false,
   },
 ) {
   if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
@@ -1815,13 +1932,27 @@ async function enforceSingleGraphQLPayload(
     );
   }
 
-  const variables = rawVariables ? structuredClone(rawVariables) : {};
+  if (readOnly && selectedOp.operation === "mutation") {
+    throw new GraphQLPartitionError(
+      403,
+      "Mutations are not permitted with a read-only MCP token",
+    );
+  }
+
+  // Reject prototype-polluting variable names ($__proto__, $constructor,
+  // $prototype) anywhere in the document AST or variables payload before
+  // resolving/mutating variables.
+  assertNoForbiddenVariablesInAst(doc);
+
+  const variables = cloneVariablesSafe(rawVariables);
   const varDefaults = new Map();
   for (const varDef of selectedOp.variableDefinitions || []) {
+    const varName = varDef.variable.name.value;
+    assertSafeVariableName(varName);
     if (varDef.defaultValue) {
       varDefaults.set(
-        varDef.variable.name.value,
-        resolveValueNode(varDef.defaultValue, {}, new Map()),
+        varName,
+        resolveValueNode(varDef.defaultValue, Object.create(null), new Map()),
       );
     }
   }
@@ -1883,7 +2014,7 @@ async function enforceSingleGraphQLPayload(
     query: print(prunedDoc),
   };
   if (Object.keys(ctx.variables).length > 0 || rawVariables !== undefined) {
-    out.variables = ctx.variables;
+    out.variables = finalizeVariablesObject(ctx.variables);
   }
   return out;
 }

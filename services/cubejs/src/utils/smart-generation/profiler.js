@@ -18,6 +18,13 @@
 
 import { parseType, ColumnType, ValueType } from './typeParser.js';
 import { buildFilterWhereClause } from './filterBuilder.js';
+import {
+  assertHasPartitionColumn,
+  assertSafeColumnIdentifier,
+  assertSafeSqlIdentifier,
+  escapeSqlStringLiteral,
+  isSharedClickHouseSchema,
+} from '../sharedClickHouseScope.js';
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -67,14 +74,34 @@ export function coerceAggNum(v) {
  * @param {string[]} [tableColumns] Valid column names (required when filters are provided)
  * @returns {string} SQL WHERE clause with leading ` WHERE `, or empty string
  */
-export function buildWhereClause(schema, table, partition, internalTables, filters, tableColumns) {
-  // Partition scoping is allowlist-only. Missing/empty/invalid configuration
-  // must never broaden access by treating every table as internal.
+export function buildWhereClause(
+  schema,
+  table,
+  partition,
+  internalTables,
+  filters,
+  tableColumns,
+  options = {},
+) {
+  const forcePartition =
+    options?.forcePartition === true || isSharedClickHouseSchema(schema);
+  const inAllowlist =
+    Array.isArray(internalTables) &&
+    internalTables.length > 0 &&
+    internalTables.includes(table);
+
   let partitionClause = '';
-  if (partition) {
-    if (Array.isArray(internalTables) && internalTables.length > 0 && internalTables.includes(table)) {
-      partitionClause = `partition IN ('${partition}')`;
+  if (forcePartition) {
+    if (!partition || typeof partition !== 'string' || !partition.trim()) {
+      const err = new Error(
+        'Partition scope is required to query a shared ClickHouse table',
+      );
+      err.status = 403;
+      throw err;
     }
+    partitionClause = `partition IN ('${escapeSqlStringLiteral(partition.trim())}')`;
+  } else if (partition && inAllowlist) {
+    partitionClause = `partition IN ('${escapeSqlStringLiteral(String(partition).trim())}')`;
   }
 
   // Filter clause — normalize missing/invalid to empty
@@ -510,6 +537,9 @@ async function profileBatch(batch, columns, fromClause, driver, emit, batchIdx, 
  * @returns {Promise<Object>} ProfiledTable
  */
 export async function profileTable(driver, schema, table, options = {}) {
+  assertSafeSqlIdentifier(schema, 'schema');
+  assertSafeSqlIdentifier(table, 'table');
+
   const {
     partition = null,
     internalTables = [],
@@ -517,7 +547,10 @@ export async function profileTable(driver, schema, table, options = {}) {
     nestedFilters = [],
     emitter = null,
     sampleThreshold = DEFAULT_SAMPLE_THRESHOLD,
+    forcePartition: rawForcePartition = false,
   } = options;
+  const forcePartition =
+    rawForcePartition === true || isSharedClickHouseSchema(schema);
 
   // Step-counted progress tracker — emits accurate progress based on
   // completed steps rather than hardcoded percentages.
@@ -580,7 +613,15 @@ export async function profileTable(driver, schema, table, options = {}) {
   // The full clause (partition + filters) is computed after DESCRIBE completes.
   // Note: nestedFilters WHERE conditions use aliased names (after ARRAY JOIN),
   // so they are NOT included in the partition-only clause built here.
-  const partitionOnlyClause = buildWhereClause(schema, table, partition, internalTables, [], []);
+  const partitionOnlyClause = buildWhereClause(
+    schema,
+    table,
+    partition,
+    internalTables,
+    [],
+    [],
+    { forcePartition },
+  );
 
   // Normalize filters — anything non-array becomes empty
   const normalizedFilters = Array.isArray(filters) ? filters : [];
@@ -761,11 +802,12 @@ export async function profileTable(driver, schema, table, options = {}) {
     for (const nf of nestedFilters) {
       for (const f of nf.filters || []) {
         const fullCol = f.column.includes('.') ? f.column : `${nf.group}.${f.column}`;
+        assertSafeColumnIdentifier(fullCol, 'nested filter column');
         const alias = fullCol.replace(/\./g, '_');
         if (f.values.length === 1) {
-          parts.push(`\`${alias}\` = '${f.values[0].replace(/'/g, "''")}'`);
+          parts.push(`\`${alias}\` = '${escapeSqlStringLiteral(f.values[0])}'`);
         } else if (f.values.length > 1) {
-          const vals = f.values.map((v) => `'${v.replace(/'/g, "''")}'`).join(', ');
+          const vals = f.values.map((v) => `'${escapeSqlStringLiteral(v)}'`).join(', ');
           parts.push(`\`${alias}\` IN (${vals})`);
         }
       }
@@ -779,8 +821,19 @@ export async function profileTable(driver, schema, table, options = {}) {
   // combining partition filtering with any user-specified filters.
   // Nested filters are handled separately via nestedWhereClause (aliased names).
   const tableColumnNames = [...columns.keys()];
+  if (forcePartition) {
+    assertHasPartitionColumn(tableColumnNames, schema, table);
+  }
   let whereClause = normalizedFilters.length > 0
-    ? buildWhereClause(schema, table, partition, internalTables, normalizedFilters, tableColumnNames)
+    ? buildWhereClause(
+        schema,
+        table,
+        partition,
+        internalTables,
+        normalizedFilters,
+        tableColumnNames,
+        { forcePartition },
+      )
     : partitionOnlyClause;
 
   // Append nested filter conditions (using aliased column names)

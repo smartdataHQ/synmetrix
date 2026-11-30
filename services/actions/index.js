@@ -5,7 +5,11 @@ import requestId from "express-request-id";
 import requestReceived from "request-received";
 import responseTime from "response-time";
 
-import hyphensToCamelCase from "./src/utils/hyphensToCamelCase.js";
+import {
+  authorizeRpcRequest,
+  resolveRpcMethod,
+  sanitizeRpcSession,
+} from "./src/utils/rpcGuard.js";
 import logger from "./src/utils/logger.js";
 import signinHandler from "./src/auth/signin.js";
 import callbackHandler from "./src/auth/callback.js";
@@ -48,40 +52,65 @@ app.get("/auth/token", tokenHandler);
 app.post("/auth/signout", signoutHandler);
 
 app.post("/rpc/:method", async (req, res) => {
-  const { method } = req.params;
-
-  const { session_variables: session, input } = req.body;
-
-  const requestInput = input ?? req.body;
-
-  const modulePath = `./src/rpc/${hyphensToCamelCase(method)}.js`;
-  const module = await import(modulePath);
-
-  if (!module) {
-    return res.status(404).json({
-      code: "method_not_found",
-      message: `Module "${modulePath}" not found. Check the server logs`,
+  const auth = authorizeRpcRequest(req.headers);
+  if (!auth.ok) {
+    return res.status(auth.status).json({
+      code: auth.code,
+      message: auth.message,
     });
   }
 
-  const data = await module.default(session, requestInput, req.headers);
-
-  if (data) {
-    if (data.error) {
-      // handlers may set an explicit numeric status (e.g. 403); default 400
-      return res.status(data.status || 400).json(data);
-    }
-
-    return res.json(data);
+  const resolved = resolveRpcMethod(req.params.method);
+  if (!resolved.ok) {
+    return res.status(resolved.status).json({
+      code: resolved.code,
+      message: resolved.message,
+    });
   }
 
-  return res.status(400).json({
-    code: "method_has_no_output",
-    message: `No output from the method "${method}". Check the script`,
-  });
+  const session = sanitizeRpcSession(req.body);
+  const requestInput = req.body?.input ?? req.body;
+
+  try {
+    const module = await import(resolved.moduleUrl);
+    if (!module || typeof module.default !== "function") {
+      return res.status(404).json({
+        code: "method_not_found",
+        message: "Method not found",
+      });
+    }
+
+    const data = await module.default(session, requestInput, req.headers);
+
+    if (data) {
+      if (data.error) {
+        // handlers may set an explicit numeric status (e.g. 403); default 400
+        return res.status(data.status || 400).json(data);
+      }
+
+      return res.json(data);
+    }
+
+    return res.status(400).json({
+      code: "method_has_no_output",
+      message: `No output from the method "${resolved.methodName}". Check the script`,
+    });
+  } catch (err) {
+    logger.error(`[rpc/${resolved.methodName}] Unhandled error:`, err);
+    return res.status(err?.status || 500).json({
+      code: "rpc_internal_error",
+      message: "RPC execution failed",
+    });
+  }
 });
 
 app.listen(port);
+
+if (!dev && !process.env.ACTION_SECRET && !process.env.HASURA_ACTION_SECRET) {
+  logger.warn(
+    "[actions] ACTION_SECRET / HASURA_ACTION_SECRET is unset — configure it and wire x-hasura-action-secret in Hasura metadata to authenticate /rpc/:method calls.",
+  );
+}
 
 if (dev) {
   logger.log("Development mode: ON");

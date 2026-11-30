@@ -1,4 +1,11 @@
 import { assertNoDirectLegacyEnrichmentObject } from "../utils/legacyEnrichmentGuard.js";
+import {
+  SAFE_SQL_IDENTIFIER_RE,
+  assertHasPartitionColumn,
+  assertSafeColumnIdentifier,
+  escapeSqlStringLiteral,
+  resolveSharedClickHouseScope,
+} from "../utils/sharedClickHouseScope.js";
 import tenantDriverFactory from "../utils/tenantDriverFactory.js";
 
 /** Naming patterns that indicate a lookup/discriminator column. */
@@ -13,9 +20,6 @@ const LOOKUP_KEY_PATTERN = /(_of|_type|_kind|_category)$/i;
  * Request body: { table: string, schema: string }
  * Response: { groups: NestedGroup[] }
  */
-/** Safe identifier pattern — only alphanumeric, underscore, dot allowed. */
-const SAFE_IDENTIFIER = /^[a-zA-Z0-9_.]+$/;
-
 export default async function discoverNested(req, res, cubejs) {
   const { securityContext } = req;
   const { table, schema } = req.body;
@@ -27,16 +31,24 @@ export default async function discoverNested(req, res, cubejs) {
     });
   }
 
-  if (!SAFE_IDENTIFIER.test(schema) || !SAFE_IDENTIFIER.test(table)) {
+  if (
+    !SAFE_SQL_IDENTIFIER_RE.test(schema) ||
+    !SAFE_SQL_IDENTIFIER_RE.test(table)
+  ) {
     return res.status(400).json({
       code: "discover_nested_invalid_identifier",
       message:
-        "The schema and table parameters must contain only alphanumeric characters, underscores, and dots.",
+        "The schema and table parameters must be valid SQL identifiers.",
     });
   }
 
   let driver;
   try {
+    const { partition, enforcePartition } = resolveSharedClickHouseScope({
+      securityContext,
+      schema,
+      table,
+    });
     assertNoDirectLegacyEnrichmentObject(schema, table);
     driver = await tenantDriverFactory(cubejs)({ securityContext });
 
@@ -44,6 +56,18 @@ export default async function discoverNested(req, res, cubejs) {
     const columnsRows = await driver.query(
       `SELECT name, type FROM system.columns WHERE database = '${schema}' AND table = '${table}' ORDER BY position`,
     );
+
+    if (enforcePartition) {
+      assertHasPartitionColumn(
+        columnsRows.map((r) => r.name),
+        schema,
+        table,
+      );
+    }
+
+    const partitionPredicate = enforcePartition
+      ? ` AND partition = '${escapeSqlStringLiteral(partition)}'`
+      : "";
 
     // 2. Identify GROUPED columns (dotted names) and group by parent
     const groups = new Map(); // parent -> { columns: string[], discriminators: [] }
@@ -93,8 +117,9 @@ export default async function discoverNested(req, res, cubejs) {
       const discriminators = [];
       for (const disc of selected) {
         try {
+          assertSafeColumnIdentifier(disc.column, "discriminator column");
           const rows = await driver.query(
-            `SELECT DISTINCT arrayJoin(${disc.column}) AS val FROM ${schema}.${table} WHERE notEmpty(${disc.column}) LIMIT 100`,
+            `SELECT DISTINCT arrayJoin(\`${disc.column}\`) AS val FROM ${schema}.\`${table}\` WHERE notEmpty(\`${disc.column}\`)${partitionPredicate} LIMIT 100`,
           );
           const values = rows
             .map((r) => r.val)

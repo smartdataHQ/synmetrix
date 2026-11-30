@@ -14,6 +14,10 @@ import { loadRules } from "../utils/queryRewrite.js";
 import { profileRuleFilters } from "../utils/profileRuleFilters.js";
 import { emitQueryEvent } from "../utils/eventEmitter.js";
 import { assertNoDirectLegacyEnrichmentObject } from "../utils/legacyEnrichmentGuard.js";
+import {
+  rejectPartitionFilters,
+  resolveSharedClickHouseScope,
+} from "../utils/sharedClickHouseScope.js";
 import tenantDriverFactory from "../utils/tenantDriverFactory.js";
 
 /**
@@ -169,10 +173,13 @@ export default async (req, res, cubejs) => {
   let driver;
 
   try {
+    const { partition, internalTables, enforcePartition } =
+      resolveSharedClickHouseScope({ securityContext, schema, table });
     assertNoDirectLegacyEnrichmentObject(schema, table);
-    const partition = securityContext.userScope?.dataSource?.partition || null;
-    const internalTables =
-      securityContext.userScope?.dataSource?.internalTables || [];
+
+    if (enforcePartition) {
+      rejectPartitionFilters(filters);
+    }
 
     driver = await tenantDriverFactory(cubejs)({ securityContext });
 
@@ -194,6 +201,7 @@ export default async (req, res, cubejs) => {
     const profiledTable = await profileTable(driver, schema, table, {
       partition,
       internalTables,
+      forcePartition: enforcePartition,
       filters: allFilters,
       nestedFilters,
       emitter,

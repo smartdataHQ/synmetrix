@@ -180,3 +180,31 @@ export function filterUserByPartition(user, scope) {
     ),
   };
 }
+
+/**
+ * Return true when a verified JWT payload is a read-only Management MCP OAuth
+ * token (`provider === "mcp-oauth"` carrying `mcp:manage:read`, or lacking
+ * both `mcp:manage` and `mcp:manage:dashboards`).
+ *
+ * Normal interactive/chat/pipeline/WorkOS/Hasura tokens always return false.
+ *
+ * @param {object | null | undefined} payload
+ * @returns {boolean}
+ */
+export function isReadOnlyMcpToken(payload) {
+  if (!payload || typeof payload !== "object") return false;
+  if (payload.provider !== "mcp-oauth") return false;
+  const rawScope =
+    typeof payload.scope === "string"
+      ? payload.scope
+      : Array.isArray(payload.scp)
+        ? payload.scp.join(" ")
+        : typeof payload.scp === "string"
+          ? payload.scp
+          : "";
+  const scopes = new Set(rawScope.split(/\s+/).filter(Boolean));
+  const hasRead = scopes.has("mcp:manage:read");
+  const hasFull = scopes.has("mcp:manage");
+  const hasDashboards = scopes.has("mcp:manage:dashboards");
+  return hasRead || (!hasFull && !hasDashboards);
+}

@@ -53,6 +53,10 @@ services:
       AWS_S3_BUCKET_NAME: ${SECRETS_AWS_S3_BUCKET_NAME}
       # CubeStore's 64 MiB transport limit: a bigger message fails alone instead of wedging the connection
       CUBEJS_CUBESTORE_MAX_MESSAGE_SIZE: 67108864
+      # On-prem Semantic Layer MCP public origin (required in production)
+      SITE_MCP_PUBLIC_URL: ${SITE_MCP_PUBLIC_URL:-}
+      # Hasura proxy WebSocket: fail closed for unauthenticated upgrades unless explicitly enabled
+      ALLOW_UNSCOPED_HASURA_WS: ${ALLOW_UNSCOPED_HASURA_WS:-false}
 
 volumes:
   pg_db_data:
