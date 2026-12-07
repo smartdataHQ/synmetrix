@@ -19,13 +19,20 @@ describe("redisUrlOptions", () => {
     assert.deepEqual(redisUrlOptions("redis://:pw@host:6379"), {});
   });
 
+  it("keeps a username with malformed percent-encoding instead of dropping it", () => {
+    assert.deepEqual(redisUrlOptions("redis://syn%zz:pw@host:6379"), {
+      username: "syn%zz",
+    });
+  });
+
   it("adds nothing for a value that is not a URL", () => {
     assert.deepEqual(redisUrlOptions("host:6379"), {});
   });
 });
 
 // Real Valkey with an ACL user (fraios spec 311): set VALKEY_TEST_ADMIN_URL to a
-// disposable local server whose URL may create users, e.g. redis://127.0.0.1:16379.
+// disposable local server whose URL may create users and whose `default` user has
+// no password (as before spec 311's gate), e.g. redis://127.0.0.1:16379.
 const adminUrl = process.env.VALKEY_TEST_ADMIN_URL;
 
 describe("ioredis with an ACL user in the URL", { skip: !adminUrl }, () => {
@@ -44,7 +51,7 @@ describe("ioredis with an ACL user in the URL", { skip: !adminUrl }, () => {
     await admin.call("ACL", "SETUSER", name, "on", `>${password}`, "~*", "&*", "+@all");
     try {
       const at = new URL(adminUrl);
-      const url = `redis://${name}:${password}@${at.host}`;
+      const url = `${at.protocol}//${name}:${password}@${at.host}`;
       assert.equal(await whoami(new Redis(url, redisUrlOptions(url))), name);
       // Without it, ioredis 4 drops the username: AUTH <password> alone,
       // accepted by a `default` that has no password.
