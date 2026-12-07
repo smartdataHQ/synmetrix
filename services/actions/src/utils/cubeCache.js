@@ -1,3 +1,5 @@
+import { redisUrlOptions } from "./redisOptions.js";
+
 export const CACHE_INVALIDATE_CHANNEL = "synmetrix:cache-invalidate";
 
 const CUBEJS_URL = process.env.CUBEJS_URL || "http://cubejs:4000";
@@ -38,6 +40,7 @@ async function getOrCreatePublisher() {
     defaultPublisherPromise = (async () => {
       const { default: Redis } = await import("ioredis");
       const client = new Redis(redisUrl, {
+        ...redisUrlOptions(redisUrl),
         lazyConnect: true,
         maxRetriesPerRequest: 1,
         enableOfflineQueue: false,
