@@ -8,7 +8,6 @@ import {
   deriveExportColumnsFromLoad,
   getLoadRequestFormat,
   getLoadRequestQuery,
-  applyLoadExportQueryLimit,
 } from "../utils/loadExportUtils.js";
 import {
   canSemanticStreamLoadExport,
@@ -31,6 +30,9 @@ import {
   assertNoLegacyEnrichmentQuery,
   assertNoLegacyEnrichmentSql,
 } from "../utils/legacyEnrichmentGuard.js";
+
+// Exports are not held to Cube's JSON limits (specs/009-query-output).
+const STREAMED_EXPORT_ROW_LIMIT = 1_000_000;
 
 const prepareAnnotation =
   typeof prepareAnnotationModule.prepareAnnotation === "function"
@@ -692,13 +694,19 @@ export async function maybeHandleLoadExport(req, res, next, cubejs) {
     return;
   }
 
-  applyLoadExportQueryLimit(req);
-
-  const query = getLoadRequestQuery(req);
-  if (!query || Array.isArray(query)) {
+  const requested = getLoadRequestQuery(req);
+  if (!requested || Array.isArray(requested)) {
     next();
     return;
   }
+  // A streamed export holds no rows in this process, so one that names no limit
+  // gets STREAMED_EXPORT_ROW_LIMIT rather than CUBEJS_DB_QUERY_LIMIT, which guards
+  // Cube's buffered answers (JSON /load, SQL API). The request is left as sent:
+  // an export that cannot stream falls through to the buffered path, which fills
+  // its own limit.
+  const query = requested.limit
+    ? requested
+    : { ...requested, limit: STREAMED_EXPORT_ROW_LIMIT };
 
   try {
     const handled = await tryHandleLoadExport(req, res, cubejs, query, format);
