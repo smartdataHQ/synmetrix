@@ -47,6 +47,9 @@ function escapeString(val) {
  * @param {*} val
  * @returns {string}
  */
+const ISO_DATE_TIME_RE =
+  /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:Z|[+-]\d{2}:?\d{2})?$/i;
+
 function coerceValue(val) {
   if (typeof val === 'boolean') {
     return val ? '1' : '0';
@@ -65,7 +68,14 @@ function coerceValue(val) {
     if (val !== '' && Number.isFinite(num) && String(num) === val) {
       return val;
     }
-    // String (including ISO date strings) — quote it
+    // ISO 8601 date-time with a 'T' or a zone ("2026-11-28T00:00:00Z"): ClickHouse's basic
+    // date-time parsing rejects these when comparing against a DateTime/DateTime64 column, so
+    // parse them explicitly (the same form the aggregates use). Plain dates and
+    // "YYYY-MM-DD hh:mm:ss" stay quoted strings.
+    if (ISO_DATE_TIME_RE.test(val) && /T|Z$|[+-]\d{2}:?\d{2}$/i.test(val)) {
+      return `parseDateTime64BestEffort(${escapeString(val)}, 3)`;
+    }
+    // Any other string (plain dates included) — quote it
     return escapeString(val);
   }
 
