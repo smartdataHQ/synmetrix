@@ -287,8 +287,6 @@ export default async (req, res, cubejs) => {
       internalTables = [...internalTables, table];
     }
 
-    const emitter = createProgressEmitter(res, req.headers.accept);
-
     let profiledTable;
     let primaryKeys;
     const rewriteRules = req.securityContext?.queryRules || (await loadRules());
@@ -303,6 +301,36 @@ export default async (req, res, cubejs) => {
         .map((rule) => rule.dimension),
     );
 
+    // Resolve the published policy before opening the driver. A fixed template
+    // without registry fields produces the same members for every data slice.
+    const templateSeed = templateName ? await fetchPublishedTemplate(templateName) : null;
+    const primaryTemplateCube = templateSeed?.cubes[0];
+    if (templateName && !primaryTemplateCube) {
+      return res.status(400).json({
+        code: "smart_generate_template_not_found",
+        message: `No published global template named '${templateName}' was found.`,
+      });
+    }
+
+    const registryPathColumns = new Set();
+    let schemaOnly = primaryTemplateCube?.meta?.field_policy === "explicit";
+    if (primaryTemplateCube) {
+      for (const list of [
+        primaryTemplateCube.dimensions,
+        primaryTemplateCube.measures,
+        primaryTemplateCube.segments,
+      ]) {
+        for (const field of list || []) {
+          const raw = field?.meta?.registry_path;
+          if (field?.meta?.registry_key || raw) schemaOnly = false;
+          if (!raw) continue;
+          const match = /^([A-Za-z_][A-Za-z0-9_]*)\./.exec(raw);
+          if (match) registryPathColumns.add(match[1]);
+        }
+      }
+    }
+
+    const emitter = createProgressEmitter(res, req.headers.accept);
     if (profileData) {
       // Use cached profile data from the profile_table step — no ClickHouse queries
       emitter.emit("building", "Using cached profile...", 0.5);
@@ -321,11 +349,11 @@ export default async (req, res, cubejs) => {
         table,
       );
     } else {
-      // Legacy path: profile from scratch (two ClickHouse round-trips)
       driver = await tenantDriverFactory(cubejs)({ securityContext });
 
-      emitter.emit("profile", "Profiling table...", 0.05);
+      emitter.emit("profile", schemaOnly ? "Checking table schema..." : "Profiling table...", 0.05);
       profiledTable = await profileTable(driver, schema, table, {
+        schemaOnly,
         partition,
         internalTables,
         forcePartition: chScope.enforcePartition,
@@ -339,8 +367,10 @@ export default async (req, res, cubejs) => {
         ...(templateName ? { sampleThreshold: Number.MAX_SAFE_INTEGER } : {}),
       });
 
-      emitter.emit("primary_keys", "Detecting primary keys...", 0.5);
-      primaryKeys = await detectPrimaryKeys(driver, schema, table);
+      if (!templateName) {
+        emitter.emit("primary_keys", "Detecting primary keys...", 0.5);
+        primaryKeys = await detectPrimaryKeys(driver, schema, table);
+      }
       profiledTable = reorderProfileColumns(profiledTable);
     }
 
@@ -379,7 +409,7 @@ export default async (req, res, cubejs) => {
 
     // Build cubes — include ClickHouse ALIAS columns explicitly in cube sql (after SELECT *)
     let aliasColumnNames = [];
-    if (driver) {
+    if (driver && !templateName) {
       aliasColumnNames = await fetchClickHouseAliasColumnNames(
         driver,
         schema,
@@ -389,37 +419,8 @@ export default async (req, res, cubejs) => {
 
     emitter.emit("building", "Building cube definitions...", 0.6);
     let cubeResult;
-    let templateSeed = null;
-    if (templateName) {
-      // 080 (research D2): template-seeded path — resolve the published global
-      // template and generate via buildCubesFromTemplate (seed + probe-prune
-      // against `filters`). Everything after (naming, versioning, no-change
-      // guard, validation) is the shared pipeline.
-      templateSeed = await fetchPublishedTemplate(templateName);
-      if (!templateSeed || templateSeed.cubes.length === 0) {
-        return res.status(400).json({
-          code: "smart_generate_template_not_found",
-          message: `No published global template named '${templateName}' was found.`,
-        });
-      }
-      const primaryTemplateCube = templateSeed.cubes[0];
-
-      // Registry-path pruning needs JSON path presence for the filtered slice
-      // (reconciler parity — 014 FR-010): probe JSONAllPaths per registry
-      // column, scoped by partition + the row-type filters.
-      const registryPathColumns = new Set();
-      for (const list of [
-        primaryTemplateCube.dimensions,
-        primaryTemplateCube.measures,
-        primaryTemplateCube.segments,
-      ]) {
-        for (const field of list || []) {
-          const raw = field?.meta?.registry_path;
-          if (!raw) continue;
-          const match = /^([A-Za-z_][A-Za-z0-9_]*)\./.exec(raw);
-          if (match) registryPathColumns.add(match[1]);
-        }
-      }
+    if (primaryTemplateCube) {
+      // Registry-path pruning needs JSON path presence for the filtered slice.
       if (
         registryPathColumns.size > 0 &&
         driver &&

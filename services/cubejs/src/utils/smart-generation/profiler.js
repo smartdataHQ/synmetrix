@@ -533,6 +533,7 @@ async function profileBatch(batch, columns, fromClause, driver, emit, batchIdx, 
  * @param {string[]}     [options.internalTables=[]]
  * @param {Array}        [options.filters=[]]       User-specified column filters
  * @param {Object|null}  [options.emitter=null]
+ * @param {boolean}      [options.schemaOnly=false] Validate scope and filters without reading data
  * @param {number}       [options.sampleThreshold=1000000]
  * @returns {Promise<Object>} ProfiledTable
  */
@@ -630,7 +631,10 @@ export async function profileTable(driver, schema, table, options = {}) {
   // Pass 0: Schema discovery (parallel)
   // =========================================================================
 
-  tracker.emit('init', 'Querying table metadata, column types, and descriptions...');
+  const schemaOnly = options.schemaOnly === true;
+  tracker.emit('init', schemaOnly
+    ? 'Checking table columns...'
+    : 'Querying table metadata, column types, and descriptions...');
 
   // system.parts_columns "zero-byte column skip" is an optimization only.
   // Drivers / CH builds differ; wrong signals skip all aggregates and the UI shows 0% fill.
@@ -639,7 +643,7 @@ export async function profileTable(driver, schema, table, options = {}) {
     String(process.env.PROFILE_SKIP_EMPTY_COLUMNS ?? '').trim() === '1';
   // Keep disabled when partitioned/filtered — bytes are table-wide then.
   const useMetadata =
-    useMetadataEnv && !partitionOnlyClause && normalizedFilters.length === 0;
+    !schemaOnly && useMetadataEnv && !partitionOnlyClause && normalizedFilters.length === 0;
 
   const metaPromise = useMetadata
     ? driver.query(
@@ -654,7 +658,7 @@ export async function profileTable(driver, schema, table, options = {}) {
     : Promise.resolve([]);
 
   // Fetch table comment (description) from system.tables
-  const tableCommentPromise = driver.query(
+  const tableCommentPromise = schemaOnly ? [] : driver.query(
     `SELECT comment FROM system.tables WHERE database = '${schema}' AND name = '${table}'`
   ).catch(err => {
     console.warn(`[profiler] Table comment fetch failed (non-fatal): ${err.message}`);
@@ -662,7 +666,7 @@ export async function profileTable(driver, schema, table, options = {}) {
   });
 
   // Fetch column comments (descriptions) from system.columns
-  const columnCommentsPromise = driver.query(
+  const columnCommentsPromise = schemaOnly ? [] : driver.query(
     `SELECT name, comment FROM system.columns WHERE database = '${schema}' AND table = '${table}' AND comment != ''`
   ).catch(err => {
     console.warn(`[profiler] Column comments fetch failed (non-fatal): ${err.message}`);
@@ -670,7 +674,7 @@ export async function profileTable(driver, schema, table, options = {}) {
   });
 
   // Fetch DDL column positions from system.columns to preserve true table order
-  const columnOrderPromise = driver.query(
+  const columnOrderPromise = schemaOnly ? [] : driver.query(
     `SELECT name, position FROM system.columns WHERE database = '${schema}' AND table = '${table}' ORDER BY position`
   ).catch(err => {
     console.warn(`[profiler] Column order fetch failed (non-fatal): ${err.message}`);
@@ -835,6 +839,19 @@ export async function profileTable(driver, schema, table, options = {}) {
         { forcePartition },
       )
     : partitionOnlyClause;
+
+  // A fixed template needs schema and filter validation, but no data-derived
+  // members. Report an unknown row count rather than claiming an empty table.
+  if (schemaOnly) {
+    return {
+      database: schema,
+      table,
+      partition,
+      row_count: null,
+      columns: new Map(),
+      columnOrder: [],
+    };
+  }
 
   // Append nested filter conditions (using aliased column names)
   if (nestedWhereClause) {
