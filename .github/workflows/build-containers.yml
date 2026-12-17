@@ -33,6 +33,10 @@ on:
         description: 'Services to build (comma-separated: actions,cubejs,client,hasura-cli,hasura-backend-plus,hasura-migrations,all)'
         required: true
         default: 'all'
+      fraios_only:
+        description: 'Publish only to registry.fraios.dev'
+        type: boolean
+        default: false
 
 jobs:
   detect-changes:
@@ -146,7 +150,7 @@ jobs:
         uses: docker/setup-buildx-action@v3
 
       - name: Log in to Docker Hub
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && !inputs.fraios_only
         uses: docker/login-action@v3
         with:
           username: ${{ secrets.DOCKER_USER }}
@@ -173,8 +177,8 @@ jobs:
         uses: docker/metadata-action@v5
         with:
           images: |
-            ${{ matrix.image }}
             ${{ steps.fraios.outputs.image }}
+            ${{ !inputs.fraios_only && matrix.image || '' }}
           tags: |
             type=ref,event=branch
             type=ref,event=pr
@@ -203,7 +207,7 @@ jobs:
           docker run --rm \
             -e CUBE_RUNTIME_EXPECTED_VERSION=1.8.16 \
             -v "$GITHUB_WORKSPACE/tests:/tests:ro" \
-            "${{ matrix.image }}:build-${{ github.sha }}" \
+            "${{ steps.fraios.outputs.image }}:build-${{ github.sha }}" \
             yarn test
 
       - name: Push tested image tags
@@ -286,6 +290,9 @@ jobs:
                 ;;
             esac
             
+            if [ "${{ inputs.fraios_only }}" = "true" ]; then
+              IMAGE="registry.fraios.dev/fraios/${IMAGE#quicklookup/}"
+            fi
             # For matrix jobs, we can't easily get individual job status
             # So we show success for all services and note that some may have failed
             if [ "$BUILD_RESULTS" = "success" ]; then

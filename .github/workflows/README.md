@@ -41,8 +41,10 @@ All built images are tagged with:
 **Manual Usage:**
 1. Go to Actions → "Build and Push Containers"
 2. Click "Run workflow"
-3. Select services: `actions,cubejs,client,hasura-cli,hasura-backend-plus` or `all`
-4. Images automatically pushed to Docker Hub
+3. Choose services from `actions,cubejs,client,hasura-cli,hasura-backend-plus,hasura-migrations` or select `all`.
+4. Leave `fraios_only` unchecked to publish to both registries. Select it to publish
+   only to `registry.fraios.dev` when Docker Hub is unavailable. The Cube image
+   must pass the same tests in both modes.
 
 ## Disabled Workflows
 
