@@ -54,6 +54,33 @@ docker run --rm \
   hasura-cli migrate apply --database-name default
 ```
 
+### Online upgrade for query history
+
+On a busy database, prebuild the two indexes before applying migration
+`1797513770000`. Run each statement separately with autocommit enabled.
+This lets PostgreSQL keep accepting log writes during each build. Fresh
+installations can use the normal migration command above.
+
+```sql
+CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_request_logs_datasource_created
+    ON public.request_logs (datasource_id, created_at DESC, id DESC);
+
+CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_request_logs_created
+    ON public.request_logs (created_at DESC, id DESC);
+```
+
+Verify both definitions and check that both rows have `indisvalid` and
+`indisready` set to true before applying the migration. An interrupted build
+can leave an invalid index that `IF NOT EXISTS` will skip.
+
+```sql
+SELECT pg_get_indexdef(indexrelid), indisvalid, indisready
+FROM pg_index
+WHERE indrelid = 'public.request_logs'::regclass
+  AND indexrelid IN ('public.idx_request_logs_datasource_created'::regclass,
+                     'public.idx_request_logs_created'::regclass);
+```
+
 ### Apply Metadata
 
 ```bash
