@@ -4,6 +4,7 @@ import { v5 as uuidv5 } from "uuid";
 import { hostname } from "os";
 import { resolveCallCost } from "./pricingResolver.js";
 import { resolveSystemLLMBilling } from "./connectionBilling.js";
+import { recordQueryHistory } from "./queryHistory.js";
 
 /**
  * eventEmitter — never-throw, fire-and-forget semantic-event emitter for
@@ -678,7 +679,9 @@ export function buildQueryEvent({
   // entity_gid anchors on the subject when there is one, else on the tenant.
   const entityGid = aboutId || ownerId;
 
-  const message_id = messageIdFor(partition, event, aboutId ?? "", status, ts);
+  // Multiple loads in one tenant can complete in the same millisecond.
+  const subject = event === "Query Executed" ? properties?.request_id : aboutId;
+  const message_id = messageIdFor(partition, event, subject ?? "", status, ts);
 
   const involves = [involve("OWNED_BY", "Account", ownerId)];
   if (userId) involves.push(involve("ACTED_BY", "Person", String(userId)));
@@ -738,17 +741,29 @@ export function emitQueryEvent(args = {}) {
  * backpressure) and the flush timer is unref'd (never keeps the process alive).
  * ------------------------------------------------------------------ */
 
-const LOG_BUFFER_MAX = Number(process.env.LOG_EVENT_BUFFER_MAX || 2000);
-const LOG_FLUSH_MS = Number(process.env.LOG_EVENT_FLUSH_MS || 2000);
-const LOG_FLUSH_BATCH = Number(process.env.LOG_EVENT_FLUSH_BATCH || 200);
+function boundedSetting(name, fallback, max) {
+  const n = Number(process.env[name]);
+  return Number.isSafeInteger(n) && n > 0 ? Math.min(n, max) : fallback;
+}
+const LOG_BUFFER_MAX = boundedSetting("LOG_EVENT_BUFFER_MAX", 2000, 10000);
+const LOG_FLUSH_MS = boundedSetting("LOG_EVENT_FLUSH_MS", 2000, 60000);
+const LOG_FLUSH_BATCH = boundedSetting("LOG_EVENT_FLUSH_BATCH", 200, 500);
 const _logBuffer = [];
 let _logFlusher = null;
+let inFlight = 0;
+let dropped = 0;
 
 function _drainLogBuffer() {
-  const batch = _logBuffer.splice(0, LOG_FLUSH_BATCH);
+  if (dropped) {
+    console.warn("query_event_overflow", { dropped });
+    dropped = 0;
+  }
+  const batch = _logBuffer.splice(0, LOG_FLUSH_BATCH - inFlight);
   for (const item of batch) {
-    // detached — a slow inbox can never delay the query path
-    emitSemanticEvent(item.envelope, item.ctx).catch(() => {});
+    inFlight++;
+    emitSemanticEvent(item.envelope, item.ctx).catch(() => {}).finally(() => {
+      inFlight--;
+    });
   }
 }
 
@@ -765,7 +780,10 @@ function _startLogFlusher() {
  */
 export function enqueueLogEvent(envelope, ctx = {}) {
   try {
-    if (_logBuffer.length >= LOG_BUFFER_MAX) _logBuffer.shift();
+    if (_logBuffer.length >= LOG_BUFFER_MAX) {
+      _logBuffer.shift();
+      dropped++;
+    }
     _logBuffer.push({ envelope, ctx });
     _startLogFlusher();
   } catch {
@@ -776,17 +794,25 @@ export function enqueueLogEvent(envelope, ctx = {}) {
 /**
  * Build + BUFFER-emit a `Query Executed` log event (type='log') for one completed
  * cube analytical query. Called from the cube `logger` hook (src/utils/logging.js);
- * it ENQUEUES only, so query performance is never affected. Skips silently when
- * there is no tenant to attribute (A4 — a credential is never invented).
+ * it only enqueues work. A native Synmetrix user may have a datasource but no
+ * FraiOS tenant. Keep their local history without inventing a tenant.
  *
  * @param {object} args same shape as {@link buildQueryEvent} (minus event/type)
  */
-export function emitQueryLog(args = {}) {
+export function emitQueryLog(args = {}, diagnostics = {}) {
   try {
     const { accountId = null, partition = null, userId = null } = args;
+    const timestamp = args.timestamp || new Date().toISOString();
+    try {
+      recordQueryHistory({ ...args, timestamp }, diagnostics);
+    } catch {
+      // Local history must never suppress the platform event.
+      console.warn("query_history_invalid");
+    }
     if (!accountId && !partition) return; // no tenant → skip, never invent one
     const envelope = buildQueryEvent({
       ...args,
+      timestamp,
       event: "Query Executed",
       type: "log",
     });
@@ -937,12 +963,14 @@ export async function emitSemanticEvent(
       try {
         const res = await fetch(url, {
           method: "POST",
+          ...(envelope.event === "Query Executed" ? { signal: AbortSignal.timeout(5000) } : {}),
           headers: {
             "content-type": "application/json",
             writekey,
           },
           body,
         });
+        res.body?.resume?.();
         if (res.ok) return { ok: true, status: res.status };
         lastErr = new Error(`ingression responded ${res.status}`);
       } catch (err) {

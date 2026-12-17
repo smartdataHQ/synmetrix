@@ -16,7 +16,7 @@ const HASURA_GRAPHQL_ADMIN_SECRET = process.env.HASURA_GRAPHQL_ADMIN_SECRET;
  * @param {string} query
  * @param {object} [variables]
  * @param {string} [authToken]
- * @param {{preserveErrors?: boolean}} [options]
+ * @param {{preserveErrors?: boolean, signal?: AbortSignal}} [options]
  */
 export const fetchGraphQL = async (
   query,
@@ -35,6 +35,7 @@ export const fetchGraphQL = async (
 
   const result = await fetch(HASURA_ENDPOINT, {
     method: "POST",
+    signal: options?.signal,
     body: JSON.stringify({
       query,
       variables,

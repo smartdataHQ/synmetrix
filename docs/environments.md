@@ -10,6 +10,26 @@ This document outlines the environment variables used in the project.
 - `DATABASE_URL` - The URL for connecting to the PostgreSQL for [Hasura Backend Plus](https://github.com/nhost/hasura-backend-plus).
 - `APP_FRONTEND_URL` - The URL of the application frontend.
 
+## Cube query history
+
+Each completed load produces a compact summary. For attributed tenants Cube sends a
+`Query Executed` semantic event. For verified Synmetrix users and datasources it
+also writes a summary to the existing team-scoped Query Logs tables in PostgreSQL.
+Raw queries, bind parameters and error text stay out of these events.
+
+- `QUERY_LOG_SQL` defaults to `false`. Setting it to `true` allows SQL templates of
+  up to 4,096 characters in Query Logs for failed loads and loads taking at least
+  one second. Templates can contain literals. They never go to semantic events.
+- `LOG_EVENT_BUFFER_MAX`, `LOG_EVENT_FLUSH_MS` and `LOG_EVENT_FLUSH_BATCH` default to
+  2,000 events, 2,000 milliseconds and 200 events for semantic delivery.
+  The local history writer buffers up to 1,000 summaries per process and writes
+  up to 50 every 500 milliseconds with one write in flight.
+
+Both paths are best effort. Overload, a process restart or a failed write can
+leave gaps. Watch for `query_event_overflow`, `query_history_overflow` and
+`query_history_write_failed`. The retired `save_logs` webhook leaves any legacy
+Valkey backlog untouched. Keep its Hasura schedule disabled during rollbacks.
+
 ## PostgreSQL Database
 
 - `POSTGRES_HOST` - The host for the PostgreSQL database.
