@@ -4,14 +4,19 @@
 import { fetchGraphQL } from "../graphql.js";
 import { isPortalAdmin } from "../portalAdmin.js";
 
+// Hasura wraps cron deliveries in a scheduled event. Also recognize the
+// unwrapped payload used by callers that replay a delivery.
+export const isScheduledReconcile = (input) =>
+  input?.scheduled_time != null ||
+  input?.payload?.trigger === "schedule" ||
+  input?.trigger === "schedule";
+
 // Heavyweight modules (provisioning, JWT, cube client) are imported at call
 // time: unit tests inject fakes for everything that reaches them, and the
 // gate/report paths must not drag their dependency trees in.
 
 /**
- * Auth gate for the three default-models RPCs. The /rpc dispatcher is
- * UNAUTHENTICATED — "no session" is NOT authorization. Allowed callers:
- * the cron trigger / internal hooks (x-actions-cron-secret) or a portal
+ * The default-models RPCs require the internal hook secret or a portal
  * admin. Returns null when authorized, an error object (403) otherwise.
  */
 export const authorizeDefaultModelsRpc = async (
@@ -274,8 +279,8 @@ export const reconcileOneTeam = async (team, templates, config, options = {}) =>
 
 /**
  * Fire-and-forget onboarding hook (FR-002, SC-001): called after team
- * creation from BOTH creation paths. Detached — a failure here is recovered
- * by the scheduled backfill and must never break provisioning.
+ * creation from BOTH creation paths. Failures never block provisioning.
+ * An admin can retry the single-team reconcile manually.
  */
 export const fireTeamReconcileHook = (teamId) => {
   import("../../rpc/reconcileTeamDefaultModels.js")

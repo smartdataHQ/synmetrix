@@ -3,19 +3,24 @@
 
 // apiError is imported at call time (its logger dependency chain must not
 // load during unit tests)
-import { loadDefaultModelsConfig } from "../utils/defaultModels/config.js";
+import {
+  loadDefaultModelsAuth,
+  loadDefaultModelsConfig,
+} from "../utils/defaultModels/config.js";
 import createRunReporter from "../utils/defaultModels/runReporter.js";
 import {
   authorizeDefaultModelsRpc,
   ensureSystemUser as ensureSystemUserImpl,
   fetchPublishedTemplates,
   getTeam as getTeamImpl,
+  isScheduledReconcile,
   reconcileOneTeam as reconcileOneTeamImpl,
 } from "../utils/defaultModels/shared.js";
 
 export default async (session, input, headers, deps = {}) => {
+  const disabled = isScheduledReconcile(input);
   const {
-    loadConfig = loadDefaultModelsConfig,
+    loadConfig = disabled ? loadDefaultModelsAuth : loadDefaultModelsConfig,
     reporter = createRunReporter(),
     ensureSystemUser = ensureSystemUserImpl,
     fetchTemplates = fetchPublishedTemplates,
@@ -36,13 +41,21 @@ export default async (session, input, headers, deps = {}) => {
     };
   }
 
-  // Auth gate FIRST — the /rpc dispatcher is unauthenticated.
   const denied = await authorizeDefaultModelsRpc(session, headers, config, isAdmin);
   if (denied) {
     return denied;
   }
 
   const { teamId, trigger = "manual" } = input || {};
+  if (disabled) {
+    return {
+      runId: null,
+      teamId,
+      status: "noop",
+      reason: "scheduled_profiling_disabled",
+      outcomes: [],
+    };
+  }
   if (!teamId) {
     return { error: true, code: "invalid_input", message: "teamId is required" };
   }

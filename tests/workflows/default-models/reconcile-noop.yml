@@ -1,9 +1,7 @@
 version: "1.1"
 name: Default Models — consecutive no-change runs write nothing (US3, SC-007)
-# Two consecutive schedule-trigger fleet runs with no template or data change:
-# the second run records skipped_no_change everywhere it looked and the team's
-# version head does not move. Works with or without DEFAULT_MODELS_DRIFT_PROBES:
-# unprobed fleets fall through to the worker's checksum no-op guard.
+# Two manual reconciliations of the same team with unchanged templates and data.
+# The second run should report skipped_no_change and leave the version head intact.
 env:
   templateTeamId: "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
   templateBranchId: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee"

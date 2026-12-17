@@ -10,8 +10,8 @@ DEFAULT_MODELS_TEMPLATE_DATASOURCE_ID=<uuid>   # step 2 creates it
 DEFAULT_MODELS_SYSTEM_USER_ID=<uuid>           # pick a UUID — the first reconcile run creates the users row for it
 DEFAULT_MODELS_TARGET_DATASOURCE_NAME="Semantic Events"  # must match default-datasources.json entry
 DEFAULT_MODELS_CANARY_TEAM_IDS=<fftech team uuid>
-DEFAULT_MODELS_DRIFT_PROBES='[{"table":"cst.semantic_events","timeColumn":"timestamp"}]'  # optional until US3; empty = every team treated as changed
-ACTIONS_CRON_SECRET=<random string>   # required — the /rpc dispatcher is unauthenticated; these RPCs demand this header
+DEFAULT_MODELS_DRIFT_PROBES='[{"table":"cst.semantic_events","timeColumn":"timestamp"}]'  # optional snapshot for on-demand fleet runs
+ACTIONS_CRON_SECRET=<random string>   # used by the onboarding hook and the manual commands below
 ```
 
 ## 2. Author a template (as fftech.is admin, in the normal editor)
@@ -37,6 +37,8 @@ cubes:
 Save (creates a version — that checksum is the "published" template version). Put the datasource id in `.env`.
 
 ## 3. Run a reconciliation manually
+
+Scheduled profiling is disabled. New teams still receive a one-time onboarding run. Use the command below after changing templates or to refresh existing teams. To retry one team, call `/rpc/reconcileTeamDefaultModels` with `{"trigger":"manual","teamId":"<uuid>"}` instead.
 
 ```bash
 curl -s -X POST http://localhost:3001/rpc/reconcileDefaultModels \

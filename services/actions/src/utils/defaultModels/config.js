@@ -17,7 +17,6 @@ const fail = (message) => {
 
 const parseDriftProbes = (raw) => {
   if (!raw || !raw.trim()) {
-    // empty = no drift probes configured — treat all teams as changed
     return [];
   }
 
@@ -48,6 +47,12 @@ const parseDriftProbes = (raw) => {
 
   return parsed.map(({ table, timeColumn }) => ({ table, timeColumn }));
 };
+
+// Retired cron deliveries still require authorization, even on deployments
+// without a template datasource or system user.
+export const loadDefaultModelsAuth = (env = process.env) => ({
+  cronSecret: env.ACTIONS_CRON_SECRET || null,
+});
 
 export const loadDefaultModelsConfig = (env = process.env) => {
   const missing = REQUIRED_KEYS.filter((key) => !env[key] || !env[key].trim());
@@ -91,7 +96,7 @@ export const loadDefaultModelsConfig = (env = process.env) => {
     haltThreshold,
     cohorts,
     driftProbes: parseDriftProbes(env.DEFAULT_MODELS_DRIFT_PROBES),
-    cronSecret: env.ACTIONS_CRON_SECRET || null,
+    ...loadDefaultModelsAuth(env),
   };
 };
 

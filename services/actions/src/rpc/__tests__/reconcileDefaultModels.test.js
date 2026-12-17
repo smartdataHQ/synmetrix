@@ -1,5 +1,11 @@
-import { describe, it, beforeEach } from "node:test";
+import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import yaml from "js-yaml";
+
+import handler from "../reconcileDefaultModels.js";
+import reconcileTeam from "../reconcileTeamDefaultModels.js";
+import { resolveRpcMethod } from "../../utils/rpcGuard.js";
 
 const UUID = (n) => `${n}${n}${n}${n}${n}${n}${n}${n}-${n}${n}${n}${n}-4${n}${n}${n}-8${n}${n}${n}-${n}${n}${n}${n}${n}${n}${n}${n}${n}${n}${n}${n}`;
 
@@ -39,7 +45,6 @@ const fakeReporter = () => {
       state.started = fields;
       return { id: "run-1", status: "running", ...fields };
     },
-    getLatestCompletedRun: async () => null,
     appendOutcome: async (runId, outcome) => {
       state.appended.push({ runId, outcome });
     },
@@ -47,7 +52,6 @@ const fakeReporter = () => {
     updateCohortState: async (runId, cohortState) => {
       state.cohorts.push(cohortState);
     },
-    setDriftSnapshot: async () => {},
     finalizeRun: async (runId, payload) => {
       state.finalized = { runId, ...payload };
     },
@@ -67,13 +71,7 @@ const baseDeps = (reporter, overrides = {}) => ({
   ...overrides,
 });
 
-let handler;
-
 describe("reconcileDefaultModels RPC (fleet orchestrator)", () => {
-  beforeEach(async () => {
-    ({ default: handler } = await import("../reconcileDefaultModels.js"));
-  });
-
   it("rejects callers without the cron secret or portal-admin rights (403)", async () => {
     const reporter = fakeReporter();
     const res = await handler({}, { trigger: "manual" }, {}, baseDeps(reporter));
@@ -83,17 +81,88 @@ describe("reconcileDefaultModels RPC (fleet orchestrator)", () => {
     assert.equal(reporter.state.started, null, "no run row created");
   });
 
-  it("accepts the cron-secret header", async () => {
+  it("keeps audit retention scheduled without scheduling any profiling", () => {
+    const metadata = new URL("../../../../hasura/metadata/cron_triggers.yaml", import.meta.url);
+    const triggers = yaml.load(readFileSync(metadata, "utf8"));
+    const profilingMethods = [
+      "reconcileDefaultModels",
+      "reconcileTeamDefaultModels",
+      "profileTable",
+      "smartGenSchemas",
+    ];
+    assert.ok(triggers.some((t) => t.name === "audit_logs_retention_90d"));
+    for (const { name, webhook } of triggers) {
+      assert.notEqual(name, "reconcile_default_models");
+      const { methodName } = resolveRpcMethod(webhook.split("/").at(-1));
+      assert.ok(!profilingMethods.includes(methodName), webhook);
+    }
+  });
+
+  it("acknowledges old cron deliveries without checking leases, reading data or starting workers", async () => {
+    const calls = [];
+    const reporter = fakeReporter();
+    const track = (name, result) => async () => {
+      calls.push(name);
+      return result;
+    };
+    reporter.resolveActiveRun = track("lease", { run: null });
+    const deps = baseDeps(reporter, {
+      ensureSystemUser: track("system user"),
+      fetchTemplates: track("templates", TEMPLATES),
+      listTeams: track("teams", TEAMS),
+      captureDrift: track("drift", null),
+      reconcileOneTeam: track("worker", []),
+    });
+    for (const input of [
+      { trigger: "schedule" },
+      { name: "reconcile_default_models", payload: { trigger: "schedule" } },
+      { trigger: "schedule", dryRun: true },
+      { trigger: "manual", scheduled_time: "2026-12-17T20:00:00Z" },
+      {},
+      undefined,
+    ]) {
+      const res = await handler(null, input, { "x-actions-cron-secret": CONFIG.cronSecret }, deps);
+      assert.deepEqual(calls, []);
+      assert.equal(res.status, "noop");
+      assert.equal(res.reason, "scheduled_profiling_disabled");
+      assert.equal(res.runId, null);
+      assert.equal(reporter.state.started, null);
+    }
+  });
+
+  it("still requires authorization for scheduled calls", async () => {
+    const res = await handler(null, { trigger: "schedule" }, {}, baseDeps(fakeReporter()));
+    assert.equal(res.status, 403);
+  });
+
+  it("accepts retired deliveries without requiring a configured datasource or system user", async (t) => {
+    const originalEnv = process.env;
+    t.after(() => { process.env = originalEnv; });
+    process.env = { ACTIONS_CRON_SECRET: CONFIG.cronSecret };
+    const headers = { "x-actions-cron-secret": CONFIG.cronSecret };
+    const event = { name: "reconcile_default_models", payload: { trigger: "schedule" } };
+
+    for (const reconcile of [handler, reconcileTeam]) {
+      assert.equal((await reconcile(null, event, headers)).status, "noop");
+      assert.equal((await reconcile(null, event, {})).status, 403);
+      const manual = await reconcile(null, { trigger: "manual", teamId: TEAMS[0].id }, headers);
+      assert.equal(manual.code, "default_models_unconfigured");
+    }
+  });
+
+  it("accepts an explicit manual run with the cron-secret header", async () => {
     const reporter = fakeReporter();
     const res = await handler(
       null,
-      { trigger: "schedule" },
+      { trigger: "manual" },
       { "x-actions-cron-secret": "cron-s3cret" },
       baseDeps(reporter)
     );
 
     assert.ok(!res.error, JSON.stringify(res));
     assert.equal(res.runId, "run-1");
+    assert.equal(reporter.state.started.trigger, "manual");
+    assert.equal(res.totals.updated, TEAMS.length);
     assert.equal(res.status, "completed");
   });
 
@@ -110,7 +179,7 @@ describe("reconcileDefaultModels RPC (fleet orchestrator)", () => {
 
     const res = await handler(
       null,
-      { trigger: "schedule" },
+      { trigger: "manual" },
       { "x-actions-cron-secret": "cron-s3cret" },
       deps
     );
@@ -138,7 +207,7 @@ describe("reconcileDefaultModels RPC (fleet orchestrator)", () => {
 
     const res = await handler(
       null,
-      { trigger: "schedule" },
+      { trigger: "manual" },
       { "x-actions-cron-secret": "cron-s3cret" },
       baseDeps(reporter)
     );
@@ -164,7 +233,7 @@ describe("reconcileDefaultModels RPC (fleet orchestrator)", () => {
 
     const res = await handler(
       null,
-      { trigger: "schedule" },
+      { trigger: "manual" },
       { "x-actions-cron-secret": "cron-s3cret" },
       deps
     );
@@ -209,7 +278,7 @@ describe("reconcileDefaultModels RPC (fleet orchestrator)", () => {
 
     const res = await handler(
       null,
-      { trigger: "schedule" },
+      { trigger: "manual" },
       { "x-actions-cron-secret": "cron-s3cret" },
       deps
     );
@@ -218,77 +287,74 @@ describe("reconcileDefaultModels RPC (fleet orchestrator)", () => {
     assert.equal(res.totals.failed, 3, "all failures still recorded");
   });
 
-  it("promotes a schedule tick to template_publish when the template checksum moved", async () => {
+  it("still records an explicit template rollout with its optional snapshot", async () => {
     const reporter = fakeReporter();
-    reporter.getLatestCompletedRun = async () => ({
-      id: "run-old",
-      template_checksum: "tpl-0-previous",
-    });
-
-    await handler(
+    const snapshot = { "a.is": { row_count: 10, max_event_time: "2026-12-17" } };
+    const res = await handler(
       null,
-      { trigger: "schedule" },
-      { "x-actions-cron-secret": "cron-s3cret" },
-      baseDeps(reporter)
+      { trigger: "template_publish" },
+      { "x-actions-cron-secret": CONFIG.cronSecret },
+      baseDeps(reporter, { captureDrift: async () => snapshot })
     );
 
     assert.equal(reporter.state.started.trigger, "template_publish");
+    assert.deepEqual(reporter.state.started.driftSnapshot, snapshot);
+    assert.equal(res.totals.updated, TEAMS.length);
   });
 
-  it("schedule tick with no drift skips unchanged teams before any per-team work (US3)", async () => {
+  it("dryRun computes outcomes without recording a run or probing for drift", async () => {
     const reporter = fakeReporter();
-    const snapshot = {
-      "a.is": { row_count: 1, max_event_time: "t" },
-      "b.is": { row_count: 2, max_event_time: "t" },
-      "c.is": { row_count: 3, max_event_time: "t" },
-    };
-    reporter.getLatestCompletedRun = async () => ({
-      id: "run-prev",
-      template_checksum: "tpl-1", // unchanged template
-      drift_snapshot: snapshot,
-    });
-
-    const workerCalls = [];
-    const deps = baseDeps(reporter, {
-      loadConfig: () => ({
-        ...CONFIG,
-        driftProbes: [{ table: "cst.semantic_events", timeColumn: "timestamp" }],
-      }),
-      captureDrift: async () => ({
-        ...snapshot,
-        "b.is": { row_count: 99, max_event_time: "t2" }, // only b.is drifted
-      }),
-      reconcileOneTeam: async (team) => {
-        workerCalls.push(team.id);
-        return [{ team_id: team.id, template: "semantic_events", result: "updated" }];
-      },
-    });
-
-    const res = await handler(
-      null,
-      { trigger: "schedule" },
-      { "x-actions-cron-secret": "cron-s3cret" },
-      deps
-    );
-
-    assert.deepEqual(workerCalls, ["team-b"], "only the drifted team hits the worker");
-    assert.equal(res.totals.updated, 1);
-    assert.equal(res.totals.skipped_no_change, 2);
-    assert.deepEqual(reporter.state.started.driftSnapshot["b.is"].row_count, 99);
-  });
-
-  it("dryRun computes outcomes but persists nothing", async () => {
-    const reporter = fakeReporter();
+    let driftCalls = 0;
     const res = await handler(
       null,
       { trigger: "manual", dryRun: true },
       { "x-actions-cron-secret": "cron-s3cret" },
-      baseDeps(reporter)
+      baseDeps(reporter, { captureDrift: async () => ++driftCalls })
     );
 
+    assert.equal(driftCalls, 0);
     assert.equal(reporter.state.started, null, "no run row");
     assert.equal(reporter.state.appended.length, 0, "no outcome writes");
     assert.equal(res.totals.updated, 3);
     assert.equal(res.dryRun, true);
+  });
+});
+
+describe("single-team default models", () => {
+  it("skips scheduled requests and preserves onboarding and manual retries", async () => {
+    const calls = [];
+    const reporter = {
+      recordSingleTeamRun: async ({ trigger }) => {
+        calls.push(trigger);
+        return { runId: "run-1" };
+      },
+    };
+    const deps = baseDeps(reporter, {
+      getTeam: async () => {
+        calls.push("lookup");
+        return TEAMS[0];
+      },
+      reconcileOneTeam: async () => {
+        calls.push("worker");
+        return [];
+      },
+    });
+    const run = (input) => reconcileTeam(
+      null,
+      { teamId: TEAMS[0].id, ...input },
+      { "x-actions-cron-secret": CONFIG.cronSecret },
+      deps
+    );
+
+    assert.equal((await run({ trigger: "schedule" })).status, "noop");
+    assert.equal((await run({ payload: { trigger: "schedule" } })).status, "noop");
+    assert.deepEqual(calls, []);
+
+    await run({ trigger: "team_created" });
+    await run({ trigger: "manual" });
+    assert.deepEqual(calls, [
+      "lookup", "worker", "team_created",
+      "lookup", "worker", "manual",
+    ]);
   });
 });

@@ -1,11 +1,12 @@
 // Fleet default-models reconcile orchestrator (013, contracts/actions-rpc.md).
-// Cron entry (every 15 min) + platform-admin manual runs. Staged canary-first
-// cohorts with a halt threshold (FR-010) and template-publish detection (D6);
-// drift-based skip arrives with US3.
+// On-demand runs use staged canary-first cohorts with a halt threshold (FR-010).
 
 // apiError is imported at call time (its logger dependency chain must not
 // load during unit tests)
-import { loadDefaultModelsConfig } from "../utils/defaultModels/config.js";
+import {
+  loadDefaultModelsAuth,
+  loadDefaultModelsConfig,
+} from "../utils/defaultModels/config.js";
 import createRunReporter, {
   computeTotals,
 } from "../utils/defaultModels/runReporter.js";
@@ -13,14 +14,12 @@ import {
   authorizeDefaultModelsRpc,
   ensureSystemUser as ensureSystemUserImpl,
   fetchPublishedTemplates,
+  isScheduledReconcile,
   listAllTeams,
   reconcileOneTeam as reconcileOneTeamImpl,
 } from "../utils/defaultModels/shared.js";
 import { buildCohorts, shouldHalt } from "../utils/defaultModels/cohorts.js";
-import {
-  captureDriftSnapshot,
-  diffDriftSnapshots,
-} from "../utils/defaultModels/drift.js";
+import { captureDriftSnapshot } from "../utils/defaultModels/drift.js";
 
 const TEAM_CONCURRENCY = 4;
 
@@ -36,8 +35,13 @@ const isRolloutFailure = (outcome) =>
   String(outcome.reason || "").startsWith("validation:");
 
 export default async (session, input, headers, deps = {}) => {
+  // A missing trigger used to mean "schedule". Only explicit requests may
+  // touch the lease, check templates or probe ClickHouse.
+  const { trigger, dryRun = false, cohortLimit = null } = input || {};
+  const disabled = isScheduledReconcile(input) ||
+    !["manual", "template_publish"].includes(trigger);
   const {
-    loadConfig = loadDefaultModelsConfig,
+    loadConfig = disabled ? loadDefaultModelsAuth : loadDefaultModelsConfig,
     reporter = createRunReporter(),
     ensureSystemUser = ensureSystemUserImpl,
     fetchTemplates = fetchPublishedTemplates,
@@ -59,18 +63,22 @@ export default async (session, input, headers, deps = {}) => {
     };
   }
 
-  // Auth gate FIRST — the /rpc dispatcher is unauthenticated.
   const denied = await authorizeDefaultModelsRpc(session, headers, config, isAdmin);
   if (denied) {
     return denied;
   }
 
-  const { trigger = "schedule", dryRun = false, cohortLimit = null } = input || {};
+  if (disabled) {
+    return {
+      runId: null,
+      status: "noop",
+      reason: "scheduled_profiling_disabled",
+      totals: {},
+    };
+  }
 
   try {
-    // Concurrency guard: one fleet run at a time; stale leases (heartbeat
-    // older than 10 min) are taken over. 200-not-error so overlapping cron
-    // ticks don't register as webhook failures.
+    // One fleet run at a time. Take over leases older than ten minutes.
     const active = await reporter.resolveActiveRun({});
     if (active.run && !active.stale) {
       return { status: "already_running", runId: active.run.id };
@@ -85,40 +93,13 @@ export default async (session, input, headers, deps = {}) => {
 
     const teams = await listTeams();
 
-    // Template-publish detection (D6): a schedule tick where the template
-    // branch's checksum moved since the last completed run is a rollout.
-    let effectiveTrigger = trigger;
-    const lastCompleted = await reporter.getLatestCompletedRun();
-    if (
-      trigger === "schedule" &&
-      lastCompleted?.template_checksum &&
-      lastCompleted.template_checksum !== templateChecksum
-    ) {
-      effectiveTrigger = "template_publish";
-    }
-
-    // Data-drift detection (D7, US3): one fleet-wide probe per configured
-    // table. Snapshot is captured on EVERY fleet run (so the next diff always
-    // has a baseline); the changed-teams FILTER applies only to plain
-    // schedule ticks — template publishes and manual runs cover all teams.
-    let driftSnapshot = null;
-    try {
-      driftSnapshot = await captureDrift(config);
-    } catch (err) {
-      driftSnapshot = null; // probe failure ⇒ treat all teams as changed
-    }
-    let changedPartitions = null; // null = every team
-    if (effectiveTrigger === "schedule" && driftSnapshot) {
-      changedPartitions = diffDriftSnapshots(
-        lastCompleted?.drift_snapshot,
-        driftSnapshot
-      );
-    }
-
     let run = null;
     if (!dryRun) {
+      // Keep optional snapshots on recorded runs. A dry run has nowhere
+      // to store the snapshot and never needs a fleet-wide drift query.
+      const driftSnapshot = await captureDrift(config).catch(() => null);
       run = await reporter.startRun({
-        trigger: effectiveTrigger,
+        trigger,
         templateChecksum,
         driftSnapshot,
       });
@@ -153,18 +134,6 @@ export default async (session, input, headers, deps = {}) => {
         for (;;) {
           const team = queue.shift();
           if (!team) return;
-          const unchanged =
-            changedPartitions !== null &&
-            !changedPartitions.has(team.settings?.partition);
-          // unchanged team on a schedule tick: skip before any per-team probe
-          if (unchanged) {
-            await record({
-              team_id: team.id,
-              result: "skipped_no_change",
-              reason: "no_drift",
-            });
-            continue;
-          }
           try {
             const teamOutcomes = await reconcileOneTeam(
               team,
