@@ -138,7 +138,7 @@ Docker Compose files per environment: `docker-compose.dev.yml`, `docker-compose.
 - `services/hasura/migrations/1783381844000_create_reconciliation_runs/` — reconciliation_runs table (013; admin-only, no `user`-role permissions)
 - `services/hasura/metadata/actions.yaml` — GraphQL action definitions (maps to Actions RPC)
 - `services/hasura/metadata/tables.yaml` — Table definitions, relationships, and permissions
-- `services/hasura/metadata/cron_triggers.yaml` — Cron triggers (now includes `audit_logs_retention_90d` and `reconcile_default_models` — */15, cron-secret header)
+- `services/hasura/metadata/cron_triggers.yaml` — Daily audit retention. Default models are profiled on demand or when a team is created.
 - `services/hasura/migrations/` — 97+ SQL migration directories
 - `scripts/lint-error-codes.mjs` — Fails CI when FR-017 error-code enum drifts across contracts
 - `tests/workflows/model-management/` — StepCI workflows + SC-003 fixtures for all six endpoints

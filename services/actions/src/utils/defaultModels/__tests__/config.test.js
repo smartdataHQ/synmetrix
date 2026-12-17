@@ -48,7 +48,6 @@ test("applies defaults for the optional keys", () => {
   assert.equal(config.haltThreshold, 0.2);
   assert.equal(config.cohorts, 4);
   assert.deepEqual(config.canaryTeamIds, []);
-  // empty drift probes = treat all teams as changed
   assert.deepEqual(config.driftProbes, []);
 });
 

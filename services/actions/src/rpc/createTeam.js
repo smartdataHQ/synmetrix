@@ -82,8 +82,7 @@ export default async (session, input) => {
 
     await provisionDefaultDatasources({ teamId, userId });
 
-    // fire-and-forget: default-models onboarding reconcile (FR-002, SC-001);
-    // failure is recovered by the scheduled backfill
+    // Start default-model onboarding without blocking team creation.
     fireTeamReconcileHook(teamId);
 
     return newTeam;

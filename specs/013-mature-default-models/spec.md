@@ -1,5 +1,7 @@
 # Feature Specification: Mature Default Models
 
+> **Operational update, 2026-12-17** — Scheduled profiling and template polling are disabled. The original scheduling and automatic backfill requirements below are superseded. Use [on-demand reconciliation](quickstart.md#3-run-a-reconciliation-manually) for updates and retries. New-team onboarding still runs once.
+
 **Feature Branch**: `013-mature-default-models`
 **Created**: 2026-07-06
 **Status**: Draft

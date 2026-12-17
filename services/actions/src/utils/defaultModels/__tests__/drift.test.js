@@ -57,7 +57,7 @@ describe("captureDriftSnapshot", () => {
     });
   });
 
-  it("returns null when no drift probes are configured (all teams changed)", async () => {
+  it("returns null when no drift probes are configured", async () => {
     const snapshot = await captureDriftSnapshot(
       { driftProbes: [] },
       { executeSql: async () => [] }

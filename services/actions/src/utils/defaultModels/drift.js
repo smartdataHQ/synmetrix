@@ -1,9 +1,5 @@
-// Fleet-wide change detection (013, research D7): ONE GROUP BY partition
-// probe per configured table answers "which teams' data moved" for the whole
-// fleet — expensive per-team profiling then runs only for changed teams
-// (SC-006/SC-007). Executes against the common store over the ClickHouse
-// HTTP interface (no driver dependency in the actions service); connection
-// details come from the same default-datasources config the provisioner uses.
+// Optional snapshots for on-demand fleet runs. Each configured table adds
+// one GROUP BY partition query using the provisioner's ClickHouse config.
 
 import { readFileSync } from "fs";
 
@@ -62,7 +58,7 @@ const clickhouseExecute = async (sql, config) => {
 /**
  * Run every configured drift probe and merge into
  * partition -> { row_count, max_event_time }. Returns null when no probes
- * are configured — callers treat null as "every team changed".
+ * are configured.
  */
 export const captureDriftSnapshot = async (config, deps = {}) => {
   const { executeSql = (sql) => clickhouseExecute(sql, config) } = deps;
