@@ -377,6 +377,20 @@
     bowser "^2.11.0"
     tslib "^2.6.2"
 
+"@aws-sdk/core@^3.982.2":
+  version "3.982.2"
+  resolved "https://registry.yarnpkg.com/@aws-sdk/core/-/core-3.982.2.tgz#d4c95ce86bd6011278ffa4ff3c63f23e4bd2b12c"
+  integrity sha512-HfR8wRRXRAXC1/baKX3oLhTd9oky9ZRaDLSRFx8wufNH0eiOgLBbiaaJ6cInbNePQ5Udl4dlP8KqX7f4wScFQg==
+  dependencies:
+    "@aws-sdk/types" "^3.975.2"
+    "@aws-sdk/xml-builder" "^3.972.45"
+    "@aws/lambda-invoke-store" "^0.3.0"
+    "@smithy/core" "^3.43.2"
+    "@smithy/signature-v4" "^5.7.6"
+    "@smithy/types" "^4.21.0"
+    bowser "^2.11.0"
+    tslib "^2.6.2"
+
 "@aws-sdk/credential-provider-cognito-identity@3.919.0":
   version "3.919.0"
   resolved "https://registry.npmjs.org/@aws-sdk/credential-provider-cognito-identity/-/credential-provider-cognito-identity-3.919.0.tgz"
@@ -799,6 +813,18 @@
     "@smithy/types" "^4.17.2"
     tslib "^2.6.2"
 
+"@aws-sdk/credential-provider-web-identity@^3.972.77":
+  version "3.973.2"
+  resolved "https://registry.yarnpkg.com/@aws-sdk/credential-provider-web-identity/-/credential-provider-web-identity-3.973.2.tgz#b93859163b0313a0f4cd63a0622aa33d198b7982"
+  integrity sha512-bZLZZxkuDh0hmBQPKl+1PQTCMV+FhAo7zKt3VNQ1aJuKb6NN5kZUJMVK/LQgo9KEtBbRj7b4ISky3PGqPcd6bA==
+  dependencies:
+    "@aws-sdk/core" "^3.982.2"
+    "@aws-sdk/nested-clients" "^3.998.10"
+    "@aws-sdk/types" "^3.975.2"
+    "@smithy/core" "^3.43.2"
+    "@smithy/types" "^4.21.0"
+    tslib "^2.6.2"
+
 "@aws-sdk/credential-provider-web-identity@^3.972.86":
   version "3.972.86"
   resolved "https://registry.yarnpkg.com/@aws-sdk/credential-provider-web-identity/-/credential-provider-web-identity-3.972.86.tgz#32ce356a9fb5c3d38f8edb6699fce8e5fb7e8511"
@@ -1134,6 +1160,20 @@
     "@smithy/types" "^4.19.0"
     tslib "^2.6.2"
 
+"@aws-sdk/nested-clients@^3.998.10":
+  version "3.998.10"
+  resolved "https://registry.yarnpkg.com/@aws-sdk/nested-clients/-/nested-clients-3.998.10.tgz#b8cb2680a7acb14f4345d9f69de0b34665c978e8"
+  integrity sha512-WMKqcts+bR+F6tWUuQD7k/B1W5swrHzB2sB0zrq+CqweUd6yLYsAPVHXXAeDZ43/yir0pJiWmmSZAb384JZ55g==
+  dependencies:
+    "@aws-sdk/core" "^3.982.2"
+    "@aws-sdk/signature-v4-multi-region" "^3.996.53"
+    "@aws-sdk/types" "^3.975.2"
+    "@smithy/core" "^3.43.2"
+    "@smithy/fetch-http-handler" "^5.8.1"
+    "@smithy/node-http-handler" "^4.14.2"
+    "@smithy/types" "^4.21.0"
+    tslib "^2.6.2"
+
 "@aws-sdk/region-config-resolver@3.914.0":
   version "3.914.0"
   resolved "https://registry.npmjs.org/@aws-sdk/region-config-resolver/-/region-config-resolver-3.914.0.tgz"
@@ -1199,6 +1239,16 @@
     "@aws-sdk/types" "^3.975.0"
     "@smithy/signature-v4" "^5.7.5"
     "@smithy/types" "^4.19.0"
+    tslib "^2.6.2"
+
+"@aws-sdk/signature-v4-multi-region@^3.996.53":
+  version "3.996.53"
+  resolved "https://registry.yarnpkg.com/@aws-sdk/signature-v4-multi-region/-/signature-v4-multi-region-3.996.53.tgz#f2c41e0bf10adbf27271024ae43862c6355780ac"
+  integrity sha512-Qsy2NibCVCoacZk3thQzWJ9OIsec64cCRhH+6vO/ugqty71Km/w+vnqX4dcJzj6ExaTmE4C1t6qei8Xg6I0W7w==
+  dependencies:
+    "@aws-sdk/types" "^3.975.2"
+    "@smithy/signature-v4" "^5.7.6"
+    "@smithy/types" "^4.21.0"
     tslib "^2.6.2"
 
 "@aws-sdk/token-providers@3.1005.0":
@@ -1281,6 +1331,14 @@
   integrity sha512-WQlhs6juByzWOzj5fwxOx0mPJaEqMcG/sDpl3Id61B3XhKE63xY+0QWcnG+sWR/sCfprmreyUo1lM7IKZmHMzw==
   dependencies:
     "@smithy/types" "^4.19.0"
+    tslib "^2.6.2"
+
+"@aws-sdk/types@^3.975.2":
+  version "3.975.2"
+  resolved "https://registry.yarnpkg.com/@aws-sdk/types/-/types-3.975.2.tgz#104068b73c09ade0c42fe4f842db5ff45d7cee6d"
+  integrity sha512-i5x3rnVFwM3ILVRDwCYDEFME/ij1peaqXyS0QiQprTMlUSkjIDp/YQ54KvUkKSjowovJstHVkqafog25RzfTTg==
+  dependencies:
+    "@smithy/types" "^4.21.0"
     tslib "^2.6.2"
 
 "@aws-sdk/util-arn-parser@3.893.0":
@@ -1403,6 +1461,14 @@
   integrity sha512-smX8/gNP8Kjq+CWTBMZQLQ912vOQjiWExzwzvMO+eujPB5RY8IbtF0AGdUUXHKN7KoDWK9dIcuW0WG269kiP6w==
   dependencies:
     "@smithy/types" "^4.19.0"
+    tslib "^2.6.2"
+
+"@aws-sdk/xml-builder@^3.972.45":
+  version "3.972.45"
+  resolved "https://registry.yarnpkg.com/@aws-sdk/xml-builder/-/xml-builder-3.972.45.tgz#9d2e4b745c7a9eda231cccd4d9f0e3898d468fb5"
+  integrity sha512-sUQoJdm6x7UTNYZmHFG+gBiV7A66T+e4Olc1FupTmigT0wbARd/nmLZk0/KkC4qi9YXHE6RaALGiSZf0iETinQ==
+  dependencies:
+    "@smithy/types" "^4.21.0"
     tslib "^2.6.2"
 
 "@aws/lambda-invoke-store@^0.1.1":
@@ -2565,28 +2631,28 @@
   resolved "https://registry.npmjs.org/@colors/colors/-/colors-1.6.0.tgz"
   integrity sha512-Ir+AOibqzrIsL6ajt3Rz3LskB7OiMVHqltZmspbW/TJuTVuyOMirVqAkjfY6JISiLHgyNqicAC8AyHHGzNd/dA==
 
-"@cubejs-backend/api-gateway@1.8.16":
-  version "1.8.16"
-  resolved "https://registry.yarnpkg.com/@cubejs-backend/api-gateway/-/api-gateway-1.8.16.tgz#148eb74f2ecee6df5c7b346a35fce8c560098809"
-  integrity sha512-Nz+i5VXYRv9+tnw58NmuA9K+u2ZpolWVHac6nHEuosgBI8TojuXl8T09p7OdMtKLoDmFTsNdD8+WtHc16Ir4nw==
+"@cubejs-backend/api-gateway@1.8.45":
+  version "1.8.45"
+  resolved "https://registry.yarnpkg.com/@cubejs-backend/api-gateway/-/api-gateway-1.8.45.tgz#5610af7590b82cd6795566e1aaf0ebe6826585a7"
+  integrity sha512-I6ZixTM2WJ0MqSH3YWwv4KQrtJKTOlPdcUuhO2wrOHzYRr40QiXGnf0jlc1puXDcNeVXsx7Hq1AdmI5se2knVA==
   dependencies:
-    "@cubejs-backend/native" "1.8.16"
-    "@cubejs-backend/query-orchestrator" "1.8.16"
-    "@cubejs-backend/shared" "1.8.16"
+    "@cubejs-backend/native" "1.8.45"
+    "@cubejs-backend/query-orchestrator" "1.8.45"
+    "@cubejs-backend/shared" "1.8.45"
     "@ungap/structured-clone" "^0.3.4"
     assert-never "^1.4.0"
     body-parser "^1.20.8"
     chrono-node "2.6.2"
     express "^4.22.2"
     express-graphql "^0.12.0"
-    graphql "^15.8.0"
+    graphql "^15.11.0"
     graphql-scalars "^1.10.0"
-    graphql-tag "^2.12.6"
     http-proxy-middleware "^3.0.0"
     inflection "^1.12.0"
     joi "^17.13.3"
     jsonwebtoken "^9.0.2"
     jwk-to-pem "^2.0.4"
+    lru-cache "^11.2.4"
     moment "^2.30.1"
     moment-timezone "^0.6.5"
     nexus "^1.1.0"
@@ -2595,58 +2661,59 @@
     uuid "^11.1.1"
     zod "^4.1.13"
 
-"@cubejs-backend/athena-driver@1.8.16":
-  version "1.8.16"
-  resolved "https://registry.yarnpkg.com/@cubejs-backend/athena-driver/-/athena-driver-1.8.16.tgz#b8b7b5348a04ae36846911f18018a9b65c11597d"
-  integrity sha512-YJhgziE91tf9WsmmWmVtCeabJFSlDIxkpSnnE5smdXHlqC25xcuHri8+Y0iPLXs2ZJZGs41j2wZBScUD8jotgg==
+"@cubejs-backend/athena-driver@1.8.45":
+  version "1.8.45"
+  resolved "https://registry.yarnpkg.com/@cubejs-backend/athena-driver/-/athena-driver-1.8.45.tgz#eceb8b2c7d46d115b82ddac426153be6c2e1e35c"
+  integrity sha512-JRCb1/+uxJgxQz2yyDZv7UN/LJ8gX0k73DhDJKvQNm6Whesr6Z8RkHCHNKWhaLNaPJtRzCNaEFQ8bsMQ05S1Og==
   dependencies:
     "@aws-sdk/client-athena" "^3.22.0"
     "@aws-sdk/credential-providers" "^3.22.0"
-    "@cubejs-backend/base-driver" "1.8.16"
-    "@cubejs-backend/shared" "1.8.16"
+    "@cubejs-backend/base-driver" "1.8.45"
+    "@cubejs-backend/shared" "1.8.45"
 
-"@cubejs-backend/base-driver@1.8.16":
-  version "1.8.16"
-  resolved "https://registry.yarnpkg.com/@cubejs-backend/base-driver/-/base-driver-1.8.16.tgz#5229678b6fe62ed557c815cabe2e3077b092c2fc"
-  integrity sha512-i2wcriQ+A1WsKgWBBtB6Xzv4U+bN9MEC/9+R3T+dYXqNPIzWoRwuL06grc8daMVBoANeQRehyy4fUJoCh5RE2Q==
+"@cubejs-backend/base-driver@1.8.45":
+  version "1.8.45"
+  resolved "https://registry.yarnpkg.com/@cubejs-backend/base-driver/-/base-driver-1.8.45.tgz#9a786ac33d6a2ca7849e80e2b927a1c4ef5fe29e"
+  integrity sha512-/ymru/ziti+KT2eX5w4a1gpBXnoqXD0Ggh2w/nKpyUWcE2VlXdt+O3jnv2vVKCZRbqnifThSu6FIRfJ1qgvH2Q==
   dependencies:
     "@aws-sdk/client-s3" "^3.726.0"
     "@aws-sdk/s3-request-presigner" "^3.49.0"
     "@azure/identity" "^4.4.1"
     "@azure/storage-blob" "^12.9.0"
-    "@cubejs-backend/shared" "1.8.16"
+    "@cubejs-backend/shared" "1.8.45"
     "@google-cloud/storage" "^8.1.0"
 
-"@cubejs-backend/bigquery-driver@1.8.16":
-  version "1.8.16"
-  resolved "https://registry.yarnpkg.com/@cubejs-backend/bigquery-driver/-/bigquery-driver-1.8.16.tgz#c591d445bbf6f7f2f13dd9f41d7fe2161059f490"
-  integrity sha512-2qprpD+OJKD9uAO7J/uyXYuQMHiX47B/UgJWQbJ8/TuNmtP8feQ4bhvZQiiwulTwGc5NLsB8HhozmpTMjvBs8g==
+"@cubejs-backend/bigquery-driver@1.8.45":
+  version "1.8.45"
+  resolved "https://registry.yarnpkg.com/@cubejs-backend/bigquery-driver/-/bigquery-driver-1.8.45.tgz#f91ce7335c4d9c8c656e2b428b1761ecfd1acf5d"
+  integrity sha512-J0l7avtaTH+Xi1mzlKUl9RCgUR23n+xkcBa+yO7q65uoJ694EF653s7u5br0QMii9uleVzI2NhVdocXDoQv6yQ==
   dependencies:
-    "@cubejs-backend/base-driver" "1.8.16"
+    "@cubejs-backend/base-driver" "1.8.45"
     "@cubejs-backend/dotenv" "^9.0.2"
-    "@cubejs-backend/shared" "1.8.16"
+    "@cubejs-backend/shared" "1.8.45"
     "@google-cloud/bigquery" "^7.7.0"
     "@google-cloud/storage" "^8.1.0"
     ramda "^0.32.0"
 
-"@cubejs-backend/clickhouse-driver@1.8.16":
-  version "1.8.16"
-  resolved "https://registry.yarnpkg.com/@cubejs-backend/clickhouse-driver/-/clickhouse-driver-1.8.16.tgz#e67a9c9b3060d171b32b1356fb973f1460efb227"
-  integrity sha512-p1yT9OePLtTuQsq1IM/Uga4Ome/zFokw0JbDQ8l6soRhvPIPKG/B42/8ciJUO9bOAed3M1hdVkWO7xVxV/vsow==
+"@cubejs-backend/clickhouse-driver@1.8.45":
+  version "1.8.45"
+  resolved "https://registry.yarnpkg.com/@cubejs-backend/clickhouse-driver/-/clickhouse-driver-1.8.45.tgz#d101a0fc36656cee3dcbc5911499058f9d3ea9d5"
+  integrity sha512-nX97Sfbk+NEAl1V1WWZ6FbVaRSIP8ppUUzTGEqhauVHZ6xeFaJfLXiRdb346VyqTpsGs7CGzYSqe/5WV9g7HbA==
   dependencies:
+    "@aws-sdk/credential-provider-web-identity" "^3.972.77"
     "@clickhouse/client" "^1.23.1"
-    "@cubejs-backend/base-driver" "1.8.16"
-    "@cubejs-backend/shared" "1.8.16"
+    "@cubejs-backend/base-driver" "1.8.45"
+    "@cubejs-backend/shared" "1.8.45"
     moment "^2.30.1"
     uuid "^11.1.1"
 
-"@cubejs-backend/cloud@1.8.16":
-  version "1.8.16"
-  resolved "https://registry.yarnpkg.com/@cubejs-backend/cloud/-/cloud-1.8.16.tgz#e04f1b70a671b4873ae1b5c102fc1de2b37260a0"
-  integrity sha512-ArFUBU037MTO1xUi2lrs//jTdHcEm2kn6lSGkmFQYdbTHuQYzIIPVyWFCBmlKHtxST112NLYhCv7Mt/AX5TMgQ==
+"@cubejs-backend/cloud@1.8.45":
+  version "1.8.45"
+  resolved "https://registry.yarnpkg.com/@cubejs-backend/cloud/-/cloud-1.8.45.tgz#f2750a77275aeda4e364fade18ea7ecde3346977"
+  integrity sha512-aP1v34V44LemagyIx0qxguBc7mLSLovCSyhj0tTIx+wwe5TH1U3gIUphj0c1VXGN2HwfCkKDfRaOfym6FcTv4w==
   dependencies:
     "@cubejs-backend/dotenv" "^9.0.2"
-    "@cubejs-backend/shared" "1.8.16"
+    "@cubejs-backend/shared" "1.8.45"
     chokidar "^3.5.1"
     env-var "^6.3.0"
     form-data "^4.0.0"
@@ -2654,55 +2721,54 @@
     jsonwebtoken "^9.0.2"
     node-fetch "^2.7.0"
 
-"@cubejs-backend/crate-driver@1.8.16":
-  version "1.8.16"
-  resolved "https://registry.yarnpkg.com/@cubejs-backend/crate-driver/-/crate-driver-1.8.16.tgz#eeef3d297bc0297a6a5428a0bdbb53aeda8ab797"
-  integrity sha512-pzUkuVF7MD/M6PzcJ4UFP6XwpaEqyyEV2KptFsbiNJhu30x1FM9106+hAgRwC2wVI4XILFAM79MyzoEXtoyrhQ==
+"@cubejs-backend/crate-driver@1.8.45":
+  version "1.8.45"
+  resolved "https://registry.yarnpkg.com/@cubejs-backend/crate-driver/-/crate-driver-1.8.45.tgz#43621a9328d9a16508d76c0b4ddb14776e9dd325"
+  integrity sha512-sG36Ul/zEpLa+3aqEqyiQOzHtr+J51Mm03veNuUwOV83DZ5qEz2aGbiMMS97P82s7+b1qWoJn9ptI+OJyKyyeQ==
   dependencies:
-    "@cubejs-backend/postgres-driver" "1.8.16"
-    "@cubejs-backend/shared" "1.8.16"
+    "@cubejs-backend/postgres-driver" "1.8.45"
+    "@cubejs-backend/shared" "1.8.45"
 
-"@cubejs-backend/cubesql@1.8.16":
-  version "1.8.16"
-  resolved "https://registry.yarnpkg.com/@cubejs-backend/cubesql/-/cubesql-1.8.16.tgz#879a0b0621744e6601de41d9312ccb81b6cdab93"
-  integrity sha512-pIZTMtcibiLOCAhTACB5Yqn6LTU7PSPwpHWxyKeDaoYQ40uQcnsw/g21Mk1zVsA4KWUhJneA51bpKx2VmY3MBQ==
+"@cubejs-backend/cubesql@1.8.45":
+  version "1.8.45"
+  resolved "https://registry.yarnpkg.com/@cubejs-backend/cubesql/-/cubesql-1.8.45.tgz#efa2b49dc344564e17c638b051feff64e64ab03b"
+  integrity sha512-A/osbwHetNkN29Lj75sX3RZ34aY8hsnWSyCIzRSBFcHSz3qWp/ivL9JYsGDfGCYKMlwJ6mN3aqha2EDb1FgYjw==
 
-"@cubejs-backend/cubestore-driver@1.8.16":
-  version "1.8.16"
-  resolved "https://registry.yarnpkg.com/@cubejs-backend/cubestore-driver/-/cubestore-driver-1.8.16.tgz#d15e5dc2e1b624eff355fa6116041efe0b384a8f"
-  integrity sha512-7/4qxwAYcuNJVIRxyYNBGPK8NN1iI3fd/ttgY58F8fi9M36uQTqQxDjROpqXMRshXlYB8TMCN93RNyw2R1EdWg==
+"@cubejs-backend/cubestore-driver@1.8.45":
+  version "1.8.45"
+  resolved "https://registry.yarnpkg.com/@cubejs-backend/cubestore-driver/-/cubestore-driver-1.8.45.tgz#6afdc8bd35fa4ec245cf9b83b07c62785ce863f0"
+  integrity sha512-tdQoHsKta+hE1R9jyQgOjCgO6ukaKwIBBHT8aVR23j/e5ob9VIRekhu3NgnoINy2YQexZqe/t8HCH4uq1cza5w==
   dependencies:
-    "@cubejs-backend/base-driver" "1.8.16"
-    "@cubejs-backend/cubestore" "1.8.16"
-    "@cubejs-backend/native" "1.8.16"
-    "@cubejs-backend/shared" "1.8.16"
+    "@cubejs-backend/base-driver" "1.8.45"
+    "@cubejs-backend/cubestore" "1.8.45"
+    "@cubejs-backend/native" "1.8.45"
+    "@cubejs-backend/shared" "1.8.45"
     csv-write-stream "^2.0.0"
     flatbuffers "25.9.23"
     fs-extra "^11.1.1"
     node-fetch "^2.7.0"
-    sqlstring "^2.3.3"
     tempy "^1.0.1"
     uuid "^11.1.1"
     ws "^7.5.3"
 
-"@cubejs-backend/cubestore@1.8.16":
-  version "1.8.16"
-  resolved "https://registry.yarnpkg.com/@cubejs-backend/cubestore/-/cubestore-1.8.16.tgz#9198557fdc54d6880ca6dea3f080ce760f4610b3"
-  integrity sha512-7BjAzESQoLJuCuhzeaCCpcgs2e+PjkG3cYF1+e406nsRu9H1avu03+6sBkJPoK/R4i2XAIK6Q1AkSLZ68kPN2w==
+"@cubejs-backend/cubestore@1.8.45":
+  version "1.8.45"
+  resolved "https://registry.yarnpkg.com/@cubejs-backend/cubestore/-/cubestore-1.8.45.tgz#b1a31bdba6b24edf790582199eda17ed2a3289cd"
+  integrity sha512-jZj+nReijqOU7/Yj9bOPMIf2cvCd++Hgts44gzQDvW3qTiRBeBiGntEUEZXDU4SzobiAehuuTptOYUOl0daZGQ==
   dependencies:
-    "@cubejs-backend/shared" "1.8.16"
+    "@cubejs-backend/shared" "1.8.45"
     "@octokit/core" "^5.2.2"
     source-map-support "^0.5.19"
 
-"@cubejs-backend/databricks-jdbc-driver@1.8.16":
-  version "1.8.16"
-  resolved "https://registry.yarnpkg.com/@cubejs-backend/databricks-jdbc-driver/-/databricks-jdbc-driver-1.8.16.tgz#8938770ad99ed922552092a349044802f811b934"
-  integrity sha512-c9ODc+Nam0A9XCjQUIQ+mu4gUjYY4etff6LvqejIE+KskGsmfB0t3A2uErhKRFVAfYBBZv3RTmxwESDRHT41xA==
+"@cubejs-backend/databricks-jdbc-driver@1.8.45":
+  version "1.8.45"
+  resolved "https://registry.yarnpkg.com/@cubejs-backend/databricks-jdbc-driver/-/databricks-jdbc-driver-1.8.45.tgz#46044c97d298557bdcee6baf8073ff7b87b3e838"
+  integrity sha512-BZrSynQODzFNojqdyJzMVP/mC76gnp5uBKQPlRwpfoheV9/11/sTMVL77VpckliMlIwP+gnCT7XjrEZTybQNmg==
   dependencies:
-    "@cubejs-backend/base-driver" "1.8.16"
-    "@cubejs-backend/jdbc-driver" "1.8.16"
-    "@cubejs-backend/schema-compiler" "1.8.16"
-    "@cubejs-backend/shared" "1.8.16"
+    "@cubejs-backend/base-driver" "1.8.45"
+    "@cubejs-backend/jdbc-driver" "1.8.45"
+    "@cubejs-backend/schema-compiler" "1.8.45"
+    "@cubejs-backend/shared" "1.8.45"
     node-fetch "^2.7.0"
     ramda "^0.32.0"
     source-map-support "^0.5.19"
@@ -2713,140 +2779,139 @@
   resolved "https://registry.npmjs.org/@cubejs-backend/dotenv/-/dotenv-9.0.2.tgz"
   integrity sha512-yC1juhXEjM7K97KfXubDm7WGipd4Lpxe+AT8XeTRE9meRULrKlw0wtE2E8AQkGOfTBn+P1SCkePQ/BzIbOh1VA==
 
-"@cubejs-backend/dremio-driver@1.8.16":
-  version "1.8.16"
-  resolved "https://registry.yarnpkg.com/@cubejs-backend/dremio-driver/-/dremio-driver-1.8.16.tgz#ebb6853628627adc6ec94de755b2cde4264505db"
-  integrity sha512-tIKoE8wtBv7+El63GR6ooDxJdeC7gGlGxOHNgRyZjhmhtA80Gkg0uZRwsBERecnp736MOf0QxioE4IsyFGwInQ==
+"@cubejs-backend/dremio-driver@1.8.45":
+  version "1.8.45"
+  resolved "https://registry.yarnpkg.com/@cubejs-backend/dremio-driver/-/dremio-driver-1.8.45.tgz#8847460b00df8f62209c25f43dfafca93860f86a"
+  integrity sha512-ifTfxjS4nbbDOqxWnVY5WuqMJzaVRGbBbY29WKX8Mcv6qPgA4oiFpxHqIdC8ji2saujOodjnBYU0NTXfvABDBA==
   dependencies:
-    "@cubejs-backend/base-driver" "1.8.16"
-    "@cubejs-backend/schema-compiler" "1.8.16"
-    "@cubejs-backend/shared" "1.8.16"
+    "@cubejs-backend/base-driver" "1.8.45"
+    "@cubejs-backend/schema-compiler" "1.8.45"
+    "@cubejs-backend/shared" "1.8.45"
     axios "^1.8.3"
 
-"@cubejs-backend/druid-driver@1.8.16":
-  version "1.8.16"
-  resolved "https://registry.yarnpkg.com/@cubejs-backend/druid-driver/-/druid-driver-1.8.16.tgz#10e909b81d50350ad842c34c69eb983f667ef252"
-  integrity sha512-Iw054ihh1xctsYwnHFhfcT2RYEXW5UbbXsYC9084dg+ceWNB1QUfs9MwJ084+oRijoK0FNktsTNpT+YbwVnlIg==
+"@cubejs-backend/druid-driver@1.8.45":
+  version "1.8.45"
+  resolved "https://registry.yarnpkg.com/@cubejs-backend/druid-driver/-/druid-driver-1.8.45.tgz#c586483135077ec71a6475c00550006c1bc7fc8d"
+  integrity sha512-+Vy5TY7ttixkh37RgbKZPYYrmzvLaJnh48CqP0Eg65KyDhkwiDZFVKfLdA5pzkkZmgPYlVuWnZLpwd/CxIy+eg==
   dependencies:
-    "@cubejs-backend/base-driver" "1.8.16"
-    "@cubejs-backend/schema-compiler" "1.8.16"
-    "@cubejs-backend/shared" "1.8.16"
+    "@cubejs-backend/base-driver" "1.8.45"
+    "@cubejs-backend/schema-compiler" "1.8.45"
+    "@cubejs-backend/shared" "1.8.45"
     axios "^1.8.3"
 
-"@cubejs-backend/duckdb-driver@1.8.16":
-  version "1.8.16"
-  resolved "https://registry.yarnpkg.com/@cubejs-backend/duckdb-driver/-/duckdb-driver-1.8.16.tgz#324cbb1b6acc9d187520185b963bae9ea69cf37b"
-  integrity sha512-EJSFxQaCGAPW+WxHxk2kPKTyRqIuSviGgEUIOZ8a0KOPUJ0ZZ1e8cHWbUk0/oIl3k8ckSOkZJTGXqWKPoAK+kw==
+"@cubejs-backend/duckdb-driver@1.8.45":
+  version "1.8.45"
+  resolved "https://registry.yarnpkg.com/@cubejs-backend/duckdb-driver/-/duckdb-driver-1.8.45.tgz#4ad149772ad1f7b1c86bc92fdac21e9c41aedf6f"
+  integrity sha512-QnwOq2eELFE7ANjO2TbmFTp0NTJUg+TUAB3ICZ6LI+ICsL5xDQyvCMqdLL805ycKx4OXZlgeB/qKOyDcP8pgGw==
   dependencies:
-    "@cubejs-backend/base-driver" "1.8.16"
-    "@cubejs-backend/schema-compiler" "1.8.16"
-    "@cubejs-backend/shared" "1.8.16"
-    "@duckdb/node-api" "1.5.5-r.5"
+    "@cubejs-backend/base-driver" "1.8.45"
+    "@cubejs-backend/schema-compiler" "1.8.45"
+    "@cubejs-backend/shared" "1.8.45"
+    "@duckdb/node-api" "1.5.6-r.2"
     luxon "^3.4.4"
 
-"@cubejs-backend/firebolt-driver@1.8.16":
-  version "1.8.16"
-  resolved "https://registry.yarnpkg.com/@cubejs-backend/firebolt-driver/-/firebolt-driver-1.8.16.tgz#f9498b13a405bfa1edcf612e4124f9594c51a4ba"
-  integrity sha512-gv13CCM/GhLgK/Xa07IV41u0tZXEvgjgl4glTWXasX3lVSMY60yrsk7NwXktl4N2aFIXHGhiuYIuCzAzZmSHKQ==
+"@cubejs-backend/firebolt-driver@1.8.45":
+  version "1.8.45"
+  resolved "https://registry.yarnpkg.com/@cubejs-backend/firebolt-driver/-/firebolt-driver-1.8.45.tgz#edd55b87550f02d487c445fd989124d1fbb477be"
+  integrity sha512-PxQvwdBWAWXywjGUgISBzlTYL3oswX/lvP/1PDb7Hzr5lJ8t1XrNuhYALQU9hwI9q0Bi76N2cL3pEs3sOXIgcA==
   dependencies:
-    "@cubejs-backend/base-driver" "1.8.16"
-    "@cubejs-backend/schema-compiler" "1.8.16"
-    "@cubejs-backend/shared" "1.8.16"
+    "@cubejs-backend/base-driver" "1.8.45"
+    "@cubejs-backend/schema-compiler" "1.8.45"
+    "@cubejs-backend/shared" "1.8.45"
     firebolt-sdk "1.10.0"
 
-"@cubejs-backend/hive-driver@1.8.16":
-  version "1.8.16"
-  resolved "https://registry.yarnpkg.com/@cubejs-backend/hive-driver/-/hive-driver-1.8.16.tgz#31e4e140899651963e100432d24c33457caa4769"
-  integrity sha512-zqCnYBMNSVN9lqsHLE0/utdO5kEQy0OQPnLXzkeP0EVjdFlsA7f1kn5gWweGTjhyeRtYwfopVwMvI8eRrABvsQ==
+"@cubejs-backend/hive-driver@1.8.45":
+  version "1.8.45"
+  resolved "https://registry.yarnpkg.com/@cubejs-backend/hive-driver/-/hive-driver-1.8.45.tgz#9eee394f10b1cb67b05cde3a0f745e1963f6aaa7"
+  integrity sha512-EEtHzLrkegWNfwxhUu6au+t8qE+5PPFV+l7UtJY9UTnhaypwBrOmkChicFnyI+RxemgbE+QK1d10HutmiMTP7A==
   dependencies:
-    "@cubejs-backend/base-driver" "1.8.16"
-    "@cubejs-backend/shared" "1.8.16"
+    "@cubejs-backend/base-driver" "1.8.45"
+    "@cubejs-backend/shared" "1.8.45"
     jshs2 "^0.4.4"
     sasl-plain "^0.1.0"
     saslmechanisms "^0.1.1"
-    sqlstring "^2.3.3"
     thrift "^0.23.0"
 
-"@cubejs-backend/jdbc-driver@1.8.16":
-  version "1.8.16"
-  resolved "https://registry.yarnpkg.com/@cubejs-backend/jdbc-driver/-/jdbc-driver-1.8.16.tgz#f62e0d9ab037b9f85971173f87496e256e3a61fd"
-  integrity sha512-zDnHoSWIPlOwB20oRo3doG1AcrBFKFgfPejn7nlJR14C7qzcMXwaUHkHR6K9U0hKP0NuyDAp1dJsnp4HTpJ9rQ==
+"@cubejs-backend/jdbc-driver@1.8.45":
+  version "1.8.45"
+  resolved "https://registry.yarnpkg.com/@cubejs-backend/jdbc-driver/-/jdbc-driver-1.8.45.tgz#a281e4adb64c69ea36bf8052ae100eafbf951200"
+  integrity sha512-sBgO+68J9LGS0AkSMv2fYOvcpQbiwCWIBIK+qrl/JOTah4Z1kj12aV2Qqe0rpF4JvCy8THOkGrX6JMDSaMnjjA==
   dependencies:
-    "@cubejs-backend/base-driver" "1.8.16"
+    "@cubejs-backend/base-driver" "1.8.45"
     "@cubejs-backend/node-java-maven" "^0.1.3"
-    "@cubejs-backend/shared" "1.8.16"
+    "@cubejs-backend/shared" "1.8.45"
   optionalDependencies:
-    "@cubejs-backend/jdbc" "^0.9.0"
+    "@cubejs-backend/jdbc" "^0.10.0"
     java "^0.18.0"
 
-"@cubejs-backend/jdbc@^0.9.0":
-  version "0.9.0"
-  resolved "https://registry.npmjs.org/@cubejs-backend/jdbc/-/jdbc-0.9.0.tgz"
-  integrity sha512-6CupwVoqA9riWAyBlU3+HwRdVKBY85mX8tgSBQKJxXN5wcJYV2drOErnhY6C0uIshWuMPnFUHKme00JON29wWQ==
+"@cubejs-backend/jdbc@^0.10.0":
+  version "0.10.0"
+  resolved "https://registry.yarnpkg.com/@cubejs-backend/jdbc/-/jdbc-0.10.0.tgz#9134b2188f10b09d2639af6c50041d3240c01883"
+  integrity sha512-yTzWCR25gI0x7NhcFGTNrKzd04fnVzKQr2Jef51glavPXJuf5EccReynoJbiTD31NdQ53GzAErETrsknA0Mg+w==
   dependencies:
     async "^3.2.6"
     java "^0.18"
     uuid "^11.1.0"
     winston "^3.17.0"
 
-"@cubejs-backend/ksql-driver@1.8.16":
-  version "1.8.16"
-  resolved "https://registry.yarnpkg.com/@cubejs-backend/ksql-driver/-/ksql-driver-1.8.16.tgz#66570a59ebff83a09ab4f88efc52598f0e7fd3e4"
-  integrity sha512-B/XytVoRbaB+HTCJ3mJHvz1CLDYQvrIWwkdSXD34i31JaXquzHDpMlGUX9uIBf4gUbQTBHsziU4zI07nCEqk/A==
+"@cubejs-backend/ksql-driver@1.8.45":
+  version "1.8.45"
+  resolved "https://registry.yarnpkg.com/@cubejs-backend/ksql-driver/-/ksql-driver-1.8.45.tgz#c0f42cf908736f31470c3bc71a2b891ee99e6d16"
+  integrity sha512-Tn2lNXdtEUsph8Aisu5MvcqdjoQwAcjcnxBAsSV2l+5fFjcWN1eNQfyPCmOzWfz/NSfVR5eFUAGVamNXrPgzpA==
   dependencies:
-    "@cubejs-backend/base-driver" "1.8.16"
-    "@cubejs-backend/schema-compiler" "1.8.16"
-    "@cubejs-backend/shared" "1.8.16"
+    "@cubejs-backend/base-driver" "1.8.45"
+    "@cubejs-backend/schema-compiler" "1.8.45"
+    "@cubejs-backend/shared" "1.8.45"
     async-mutex "0.3.2"
     axios "^1.8.3"
     kafkajs "^2.2.3"
 
-"@cubejs-backend/materialize-driver@1.8.16":
-  version "1.8.16"
-  resolved "https://registry.yarnpkg.com/@cubejs-backend/materialize-driver/-/materialize-driver-1.8.16.tgz#eb4468f6f92458a8b591e9c87aaa8cd9ae05ab9b"
-  integrity sha512-ut1RtJoPPfpAAsm36p22NB7fzBDRqYj22OZz+qjxgurrrs9p9tIOXTIS2J/V+4S2SNErEcmjDbouhoBATJQtVw==
+"@cubejs-backend/materialize-driver@1.8.45":
+  version "1.8.45"
+  resolved "https://registry.yarnpkg.com/@cubejs-backend/materialize-driver/-/materialize-driver-1.8.45.tgz#d5bbaa89c6d623552fac587e7d730506c544f73b"
+  integrity sha512-9RwBc5n+bi3cK13xVg5G3JFIcOsk75AC+p0M5mrhv6/iAIhPzzyDGshvsoNDGdAYLKDmfm2fTTM7cFCa1vJb4w==
   dependencies:
-    "@cubejs-backend/base-driver" "1.8.16"
-    "@cubejs-backend/postgres-driver" "1.8.16"
-    "@cubejs-backend/shared" "1.8.16"
+    "@cubejs-backend/base-driver" "1.8.45"
+    "@cubejs-backend/postgres-driver" "1.8.45"
+    "@cubejs-backend/shared" "1.8.45"
     semver "^7.6.3"
 
-"@cubejs-backend/mongobi-driver@1.8.16":
-  version "1.8.16"
-  resolved "https://registry.yarnpkg.com/@cubejs-backend/mongobi-driver/-/mongobi-driver-1.8.16.tgz#7e9a7a8e59d0d1bbb9ddc685edf64893707537dc"
-  integrity sha512-QxXOK2B7bd0D0RJV3DbBrIaF8sXw0fYFHTBFPnF8TB976+JOhV0Bk9tCiGLgvDNZfeSr6I3tVZWEwVyuaWUN0Q==
+"@cubejs-backend/mongobi-driver@1.8.45":
+  version "1.8.45"
+  resolved "https://registry.yarnpkg.com/@cubejs-backend/mongobi-driver/-/mongobi-driver-1.8.45.tgz#b268efe09d9ceda56b86846c0153d6b31b513975"
+  integrity sha512-UXQCwOIyTozk27sEGYEsnxuiz6SUE05CS6g4woPOfPa1atYlw59Nu+LX9HNMh3+nk6HJqCksHGWuOZLHmep7zA==
   dependencies:
-    "@cubejs-backend/base-driver" "1.8.16"
-    "@cubejs-backend/shared" "1.8.16"
+    "@cubejs-backend/base-driver" "1.8.45"
+    "@cubejs-backend/shared" "1.8.45"
     "@types/node" "^22"
     moment "^2.30.1"
     mysql2 "^3.16.1"
 
-"@cubejs-backend/mssql-driver@1.8.16":
-  version "1.8.16"
-  resolved "https://registry.yarnpkg.com/@cubejs-backend/mssql-driver/-/mssql-driver-1.8.16.tgz#9db253e868a8f0b14161b0254b62d5d4444add55"
-  integrity sha512-HEdmFVPfHr3h8CEsTe91gWj8Lug1emjYQ3bqgbOGNExBB2ENiW/8D3WIFoIxp1Gie/zYMc+LfZYBgnLsEX/dgQ==
+"@cubejs-backend/mssql-driver@1.8.45":
+  version "1.8.45"
+  resolved "https://registry.yarnpkg.com/@cubejs-backend/mssql-driver/-/mssql-driver-1.8.45.tgz#00a5026ea82ffb05a1d39090b671d20269e04a9b"
+  integrity sha512-6m8UXs7El+PYguaDqT59R0GDBTi5Dh9nUPeOKSKRqhV58spWSRlSXF1i5C5yzdzw9QwYz3b1P8mUAZnCCE792w==
   dependencies:
-    "@cubejs-backend/base-driver" "1.8.16"
-    "@cubejs-backend/shared" "1.8.16"
+    "@cubejs-backend/base-driver" "1.8.45"
+    "@cubejs-backend/shared" "1.8.45"
     mssql "^11.0.1"
 
-"@cubejs-backend/mysql-driver@1.8.16":
-  version "1.8.16"
-  resolved "https://registry.yarnpkg.com/@cubejs-backend/mysql-driver/-/mysql-driver-1.8.16.tgz#8372cee9e956a69bbfcf06fd05f760c085844c12"
-  integrity sha512-INcNoPexU97lEHEmb1ZN2VLeybQ/0tq/DtYHnMgxQV+mvTgz/qf7CIc34jeoWl5vkb/234w8T5RIii07JTIi4Q==
+"@cubejs-backend/mysql-driver@1.8.45":
+  version "1.8.45"
+  resolved "https://registry.yarnpkg.com/@cubejs-backend/mysql-driver/-/mysql-driver-1.8.45.tgz#10a494e40c4258d3751e1b5c11cb07130d43196f"
+  integrity sha512-9vmhCndCMHnB85D8LwOPhbD0eaxlsyYGfbmYl+X627uBgMNZYifwLsHTOGtllL9d+zjvrM1+aBA6r2X0nxTPuQ==
   dependencies:
-    "@cubejs-backend/base-driver" "1.8.16"
-    "@cubejs-backend/shared" "1.8.16"
+    "@cubejs-backend/base-driver" "1.8.45"
+    "@cubejs-backend/shared" "1.8.45"
     mysql2 "^3.16.1"
 
-"@cubejs-backend/native@1.8.16":
-  version "1.8.16"
-  resolved "https://registry.yarnpkg.com/@cubejs-backend/native/-/native-1.8.16.tgz#e75025a75d28beacb3365f8fa731c5b5b5f99224"
-  integrity sha512-KGASBA+oRiUHU059u7wMUqja/BnhmiQyzkzY8wBV37FC05VosscjHQMofRtqP3wiK3/xtfu3tkBKRraaOPTHgw==
+"@cubejs-backend/native@1.8.45":
+  version "1.8.45"
+  resolved "https://registry.yarnpkg.com/@cubejs-backend/native/-/native-1.8.45.tgz#30dfabd00c42ce594a5071dfc1da891dda4e5859"
+  integrity sha512-MXSoQUv+YeDLZrD2hiINfi9ceQd3qjv/m/4phkvduFHSBWsKpsWwHPRNfsLeaTGJYhPESzxVdipJq/px8XEt2w==
   dependencies:
-    "@cubejs-backend/cubesql" "1.8.16"
-    "@cubejs-backend/shared" "1.8.16"
+    "@cubejs-backend/cubesql" "1.8.45"
+    "@cubejs-backend/shared" "1.8.45"
     "@cubejs-infra/post-installer" "^0.2.0"
 
 "@cubejs-backend/node-java-maven@^0.1.3":
@@ -2859,90 +2924,89 @@
     mkdirp "^3.0.1"
     xml2js "^0.6.2"
 
-"@cubejs-backend/oracle-driver@1.8.16":
-  version "1.8.16"
-  resolved "https://registry.yarnpkg.com/@cubejs-backend/oracle-driver/-/oracle-driver-1.8.16.tgz#fae70ee2d04b90ae1c862c65dbfc3b9fe52fed09"
-  integrity sha512-yvTIO1jeRTJn3EDSVDdKzfCehCmGnXkgEINpYU7rCUuWqr0ZCZWQvodgcLwgUbDrhRJlxbtkMqTx+nlwaLoy7w==
+"@cubejs-backend/oracle-driver@1.8.45":
+  version "1.8.45"
+  resolved "https://registry.yarnpkg.com/@cubejs-backend/oracle-driver/-/oracle-driver-1.8.45.tgz#0c6b41814eb76759b15c122c425a2ad42395f9de"
+  integrity sha512-4xYU/JK30OKTTl9XXgv4nFWfar1L5sykAkj6ZSMFOp0pecl7JFhuqBnoVTdgX6jVF724HFbwANBYhTLyea5OdA==
   dependencies:
-    "@cubejs-backend/base-driver" "1.8.16"
-    "@cubejs-backend/shared" "1.8.16"
+    "@cubejs-backend/base-driver" "1.8.45"
+    "@cubejs-backend/shared" "1.8.45"
     ramda "^0.32.0"
   optionalDependencies:
     oracledb "^6.2.0"
 
-"@cubejs-backend/pinot-driver@1.8.16":
-  version "1.8.16"
-  resolved "https://registry.yarnpkg.com/@cubejs-backend/pinot-driver/-/pinot-driver-1.8.16.tgz#c5a762b1a9df42ce9b1f078757f92ed933ebf770"
-  integrity sha512-EQH/XP19QXc2WHjFf50a1+CpEi58GVBCFAFLoPY88yfiVEpGdR+uk92jpLDBldfekm2MX2M7rciJ+g7zFiTJMg==
+"@cubejs-backend/pinot-driver@1.8.45":
+  version "1.8.45"
+  resolved "https://registry.yarnpkg.com/@cubejs-backend/pinot-driver/-/pinot-driver-1.8.45.tgz#773facee9d62466cc94926fbd1fc2e7fac5db652"
+  integrity sha512-sNnGyaKGlYTQK1ajd0iCNHHp5j033IyrqFbFCI2V5LxcxKIpEoywD7p8/nayvvj9Z0hQuKR3lQLwSU3N03juGQ==
   dependencies:
-    "@cubejs-backend/base-driver" "1.8.16"
-    "@cubejs-backend/schema-compiler" "1.8.16"
-    "@cubejs-backend/shared" "1.8.16"
+    "@cubejs-backend/base-driver" "1.8.45"
+    "@cubejs-backend/schema-compiler" "1.8.45"
+    "@cubejs-backend/shared" "1.8.45"
     node-fetch "^2.7.0"
-    ramda "^0.32.0"
 
-"@cubejs-backend/postgres-driver@1.8.16":
-  version "1.8.16"
-  resolved "https://registry.yarnpkg.com/@cubejs-backend/postgres-driver/-/postgres-driver-1.8.16.tgz#e8cd9992271ab2398970132407cd906d30042960"
-  integrity sha512-JOiuG1UiZWDZei9PHfygDr6A+J0mHKOAiNO0u+iXDyTjVOkKOJ9hKXNz0ZkZ1kHbpGUMkoNwI+yZkWQxkBxbLw==
+"@cubejs-backend/postgres-driver@1.8.45":
+  version "1.8.45"
+  resolved "https://registry.yarnpkg.com/@cubejs-backend/postgres-driver/-/postgres-driver-1.8.45.tgz#d4225ca921b5df1772257a91f579c24fcfc04bfe"
+  integrity sha512-tGpqCqw8SaejcsPDJkFl5sFxNtsehx3Uwj1UY/U0vvO70bkkokzVug/1YpBwdW84WatrJb2jb6UqrL1ClsyEOw==
   dependencies:
-    "@cubejs-backend/base-driver" "1.8.16"
-    "@cubejs-backend/shared" "1.8.16"
+    "@cubejs-backend/base-driver" "1.8.45"
+    "@cubejs-backend/shared" "1.8.45"
     "@types/pg" "^8.16.0"
     "@types/pg-query-stream" "^1.0.3"
     pg "^8.18.0"
     pg-query-stream "^4.1.0"
 
-"@cubejs-backend/prestodb-driver@1.8.16":
-  version "1.8.16"
-  resolved "https://registry.yarnpkg.com/@cubejs-backend/prestodb-driver/-/prestodb-driver-1.8.16.tgz#4936be9e7ae0fbf11d9ebb4bc6458bfaa65f83b4"
-  integrity sha512-WikBvHcFJjrz6r+k9isyXcQapUUTdzTdkHU4psoQOxhThuwLeyhIlwgJ/hODHbzxjxgN4azEtKRP2ZlJZYeCKg==
+"@cubejs-backend/prestodb-driver@1.8.45":
+  version "1.8.45"
+  resolved "https://registry.yarnpkg.com/@cubejs-backend/prestodb-driver/-/prestodb-driver-1.8.45.tgz#c4b84ac88842bf3bb76602b38a6c85d87b45bc3e"
+  integrity sha512-Wlvq37aP5/gHkTx1cDWag02co04ze9IX8KamnXZ3SzArSksWZn19yXcZJtHVlmEeDeD3MEzJIYqJSUVT/4Sf/w==
   dependencies:
-    "@cubejs-backend/base-driver" "1.8.16"
-    "@cubejs-backend/shared" "1.8.16"
+    "@cubejs-backend/base-driver" "1.8.45"
+    "@cubejs-backend/shared" "1.8.45"
     presto-client "^1.2.0"
     ramda "^0.32.0"
 
-"@cubejs-backend/query-orchestrator@1.8.16":
-  version "1.8.16"
-  resolved "https://registry.yarnpkg.com/@cubejs-backend/query-orchestrator/-/query-orchestrator-1.8.16.tgz#cb1285e95399f0c40d089ed519614ec64ddb421a"
-  integrity sha512-XiJzb6MZPXiTLvKLcwkj2gGRerjIreKULw7TAEKZ5ccOOEcpqeopKcY/4SO3nIfO7uDk+8IkKmwg5xfKwwTRIw==
+"@cubejs-backend/query-orchestrator@1.8.45":
+  version "1.8.45"
+  resolved "https://registry.yarnpkg.com/@cubejs-backend/query-orchestrator/-/query-orchestrator-1.8.45.tgz#c55eebe7b600555aa136afe7a0dbbd4d46c35f29"
+  integrity sha512-sGTmDUu085g3sGQ+62YyjZdhdIbiwNpkLSljPzbp1wp6B8nJlxxlGqqMNfrSPHBLOO7V3iRiZV77JfFY7DWjkA==
   dependencies:
-    "@cubejs-backend/base-driver" "1.8.16"
-    "@cubejs-backend/cubestore-driver" "1.8.16"
-    "@cubejs-backend/shared" "1.8.16"
+    "@cubejs-backend/base-driver" "1.8.45"
+    "@cubejs-backend/cubestore-driver" "1.8.45"
+    "@cubejs-backend/shared" "1.8.45"
     csv-write-stream "^2.0.0"
     lru-cache "^11.1.0"
     ramda "^0.32.0"
 
-"@cubejs-backend/questdb-driver@1.8.16":
-  version "1.8.16"
-  resolved "https://registry.yarnpkg.com/@cubejs-backend/questdb-driver/-/questdb-driver-1.8.16.tgz#695f5e34fee45f3e81713b8235edcb7fe0022509"
-  integrity sha512-EdZ3J/8nmOYIsNg6QvcYP3YsOpGKWIQqf7UUPxiWvFAOt5X2mFfaoKg7mJH+FPj1A74kk/Ll3d7+co4rU62KuQ==
+"@cubejs-backend/questdb-driver@1.8.45":
+  version "1.8.45"
+  resolved "https://registry.yarnpkg.com/@cubejs-backend/questdb-driver/-/questdb-driver-1.8.45.tgz#9433ffa1cc6dcd81b5fd7112d7bc694a1f8a7290"
+  integrity sha512-qY3jE3a8KWt4vBWHVukc4YfLJBHMp5tbdCmjltB5xAkjjvnEszD+Q7jwSxOio+ZU5etpnuxSYvi3v6uX3y3QlA==
   dependencies:
-    "@cubejs-backend/base-driver" "1.8.16"
-    "@cubejs-backend/schema-compiler" "1.8.16"
-    "@cubejs-backend/shared" "1.8.16"
+    "@cubejs-backend/base-driver" "1.8.45"
+    "@cubejs-backend/schema-compiler" "1.8.45"
+    "@cubejs-backend/shared" "1.8.45"
     "@types/pg" "^8.16.0"
     moment "^2.30.1"
     pg "^8.18.0"
     ramda "^0.32.0"
 
-"@cubejs-backend/redshift-driver@1.8.16":
-  version "1.8.16"
-  resolved "https://registry.yarnpkg.com/@cubejs-backend/redshift-driver/-/redshift-driver-1.8.16.tgz#30f78375cfe5edcf80e3f7e3e7c1dcb42b0cdb0e"
-  integrity sha512-fZqvNA7UOhNQhdx2/HLe9j66aNoLN+qifRNidgvnZ4ZUgVb33SaxRDR5BKWF8R/C/JjPx4/h4YurruFf/GmyDw==
+"@cubejs-backend/redshift-driver@1.8.45":
+  version "1.8.45"
+  resolved "https://registry.yarnpkg.com/@cubejs-backend/redshift-driver/-/redshift-driver-1.8.45.tgz#1e87d05ecc8e53964510bc3b03bd5d860b7ac190"
+  integrity sha512-Aimg8MKQ5s13tS/dTZkD8IS2E5ceAwZEZLkw+ByaL6TthfyH94eY195zbUw8xVupQ/mndUWojXChsDvDKydq5A==
   dependencies:
     "@aws-sdk/client-redshift" "^3.22.0"
     "@aws-sdk/credential-providers" "^3.22.0"
-    "@cubejs-backend/base-driver" "1.8.16"
-    "@cubejs-backend/postgres-driver" "1.8.16"
-    "@cubejs-backend/shared" "1.8.16"
+    "@cubejs-backend/base-driver" "1.8.45"
+    "@cubejs-backend/postgres-driver" "1.8.45"
+    "@cubejs-backend/shared" "1.8.45"
 
-"@cubejs-backend/schema-compiler@1.8.16":
-  version "1.8.16"
-  resolved "https://registry.yarnpkg.com/@cubejs-backend/schema-compiler/-/schema-compiler-1.8.16.tgz#69a9fe9f5cf8ee9fd482a2bf795567f792e1786c"
-  integrity sha512-npbfWwCDVVFdfqCYWXo9g8ZWvFqCjG+ZGxF11PGt3WGYdCdHBdB8lsdBm2JbIDfb8AeeAXzkXUsH+KxP7hVYhQ==
+"@cubejs-backend/schema-compiler@1.8.45":
+  version "1.8.45"
+  resolved "https://registry.yarnpkg.com/@cubejs-backend/schema-compiler/-/schema-compiler-1.8.45.tgz#c8caaa1ad4e49de5f54d2961e40a44ce65171024"
+  integrity sha512-Num+0wAERBxYpyTczYmGDKgI8yrIGxdpQ7vHEYpDsdHt9eXaT9ytFPwBnotE7n6f4UnjyAaAfeo79FsYlVq7dg==
   dependencies:
     "@babel/code-frame" "^7.24"
     "@babel/core" "^7.24.5"
@@ -2952,8 +3016,8 @@
     "@babel/standalone" "^7.24"
     "@babel/traverse" "^7.24"
     "@babel/types" "^7.24"
-    "@cubejs-backend/native" "1.8.16"
-    "@cubejs-backend/shared" "1.8.16"
+    "@cubejs-backend/native" "1.8.45"
+    "@cubejs-backend/shared" "1.8.45"
     antlr4 "^4.13.2"
     camelcase "^6.2.0"
     cron-parser "^4.9.0"
@@ -2970,24 +3034,24 @@
     workerpool "^9.2.0"
     yaml "^2.7.1"
 
-"@cubejs-backend/server-core@1.8.16":
-  version "1.8.16"
-  resolved "https://registry.yarnpkg.com/@cubejs-backend/server-core/-/server-core-1.8.16.tgz#ed3d2b60b95585a783f3a546103d6d2b16cb7ddd"
-  integrity sha512-ltwHoW8dlxv9zgdtJEihN66JXhXzdySQhF3ocncPieSEqh9C6kXPbzEZEPPG6kNbX/yYug+ZDXHZN84Ri61ZVg==
+"@cubejs-backend/server-core@1.8.45":
+  version "1.8.45"
+  resolved "https://registry.yarnpkg.com/@cubejs-backend/server-core/-/server-core-1.8.45.tgz#0d0df14cde5d4457c0df96a811fe0196c33251e9"
+  integrity sha512-LF/Hid2AGOV5zk2JDH7zUIryPqfpXnluJaQVpnnRcEedlHLjr8fxe7C669ln+/rwFbzmtrZcJRL5nhDusj5LqA==
   dependencies:
-    "@cubejs-backend/api-gateway" "1.8.16"
-    "@cubejs-backend/base-driver" "1.8.16"
-    "@cubejs-backend/cloud" "1.8.16"
-    "@cubejs-backend/cubestore-driver" "1.8.16"
+    "@cubejs-backend/api-gateway" "1.8.45"
+    "@cubejs-backend/base-driver" "1.8.45"
+    "@cubejs-backend/cloud" "1.8.45"
+    "@cubejs-backend/cubestore-driver" "1.8.45"
     "@cubejs-backend/dotenv" "^9.0.2"
-    "@cubejs-backend/native" "1.8.16"
-    "@cubejs-backend/query-orchestrator" "1.8.16"
-    "@cubejs-backend/schema-compiler" "1.8.16"
-    "@cubejs-backend/shared" "1.8.16"
-    "@cubejs-backend/templates" "1.8.16"
+    "@cubejs-backend/native" "1.8.45"
+    "@cubejs-backend/query-orchestrator" "1.8.45"
+    "@cubejs-backend/schema-compiler" "1.8.45"
+    "@cubejs-backend/shared" "1.8.45"
+    "@cubejs-backend/templates" "1.8.45"
     cross-spawn "^7.0.3"
     fs-extra "^11.1.1"
-    graphql "^15.8.0"
+    graphql "^15.11.0"
     http-proxy-agent "^7.0.2"
     https-proxy-agent "^7.0.6"
     is-docker "^2.1.1"
@@ -3002,7 +3066,6 @@
     ramda "^0.32.0"
     semver "^7.6.3"
     serve-static "^1.13.2"
-    sqlstring "^2.3.3"
     uuid "^11.1.1"
     ws "^7.5.3"
 
@@ -3029,10 +3092,10 @@
     throttle-debounce "^3.0.1"
     uuid "^11.1.1"
 
-"@cubejs-backend/shared@1.8.16":
-  version "1.8.16"
-  resolved "https://registry.yarnpkg.com/@cubejs-backend/shared/-/shared-1.8.16.tgz#a61258413c9ec59e31f400baa7161c93304191a4"
-  integrity sha512-M63yrwSbV9i13bL9jkcAGo0Tvz8YCSmD9neiV/44d3TqTv3JLA7kxub9qCoGhYknzVvWg2nWfQZW2fICU8CUCw==
+"@cubejs-backend/shared@1.8.45":
+  version "1.8.45"
+  resolved "https://registry.yarnpkg.com/@cubejs-backend/shared/-/shared-1.8.45.tgz#c8bc21b8c13340b83d7ae1768d6cad963c4e5fd5"
+  integrity sha512-YLLDzLZxp7kDLG+iji7lIBqEmha53d548ojQ3bZ9mxx240IPz5JgOiRhnqoApXDYaaa8AmisBF74iqlQRTC8ig==
   dependencies:
     "@oclif/color" "^1.0.0"
     bytes "^3.1.2"
@@ -3048,63 +3111,63 @@
     node-stream-zip "^1.16.0"
     proxy-agent "^6.5.0"
     shelljs "^0.8.5"
-    tar "^7.5.22"
+    tar "^8.0.5"
     throttle-debounce "^3.0.1"
     uuid "^11.1.1"
 
-"@cubejs-backend/snowflake-driver@1.8.16":
-  version "1.8.16"
-  resolved "https://registry.yarnpkg.com/@cubejs-backend/snowflake-driver/-/snowflake-driver-1.8.16.tgz#e8a23d4d5e8d6e83b67fba3e1a6be989958e5716"
-  integrity sha512-B4VzmXG2x1ca8kpqqnLfkZDEZMdfB6qNfVZlnmEWaibgjlxnpr76B+8jXKDppuOWHSGEYeInjMY4liTcb3Blmw==
+"@cubejs-backend/snowflake-driver@1.8.45":
+  version "1.8.45"
+  resolved "https://registry.yarnpkg.com/@cubejs-backend/snowflake-driver/-/snowflake-driver-1.8.45.tgz#aefb63b603a4417901c521a651d594694020fcdc"
+  integrity sha512-6uIujVznb2VbOxZOUO4FcdpzcFubOONC9mzntwAC0r16kCn+SCk+6LwbZgyTuDxatvNUc3tFa/F/OOqsFFXrJg==
   dependencies:
     "@aws-sdk/client-s3" "^3.726.0"
-    "@cubejs-backend/base-driver" "1.8.16"
-    "@cubejs-backend/shared" "1.8.16"
+    "@cubejs-backend/base-driver" "1.8.45"
+    "@cubejs-backend/shared" "1.8.45"
     snowflake-sdk "^3.3.0"
 
-"@cubejs-backend/sqlite-driver@1.8.16":
-  version "1.8.16"
-  resolved "https://registry.yarnpkg.com/@cubejs-backend/sqlite-driver/-/sqlite-driver-1.8.16.tgz#782ce49f2b1da10bd7398d3617cd6a0a38724059"
-  integrity sha512-vlPjO776IC5rj8Xs1tSHpM1GC2XmX2IeY73NeNRm1wFcBh8rDGYvcQ/M5a5oeKiDemNSn+fC1fupUzBJM0r/ug==
+"@cubejs-backend/sqlite-driver@1.8.45":
+  version "1.8.45"
+  resolved "https://registry.yarnpkg.com/@cubejs-backend/sqlite-driver/-/sqlite-driver-1.8.45.tgz#097a081298cbb364f45e7f52ea21df7ab2a6d4c9"
+  integrity sha512-Egn2ccGufD3+LV9L9HVrsy2dSY2bcrzQLqptgHnpoL3PriKWMAE+syLTtfJyPOc6DCEuyBJiIpDxRfjOx6QAqQ==
   dependencies:
-    "@cubejs-backend/base-driver" "1.8.16"
-    "@cubejs-backend/shared" "1.8.16"
+    "@cubejs-backend/base-driver" "1.8.45"
+    "@cubejs-backend/shared" "1.8.45"
     sqlite3 "^6.0.1"
 
-"@cubejs-backend/templates@1.8.16":
-  version "1.8.16"
-  resolved "https://registry.yarnpkg.com/@cubejs-backend/templates/-/templates-1.8.16.tgz#637d852a96a1dae6281925f434c4427196758d1c"
-  integrity sha512-U1KWP9f808ARZZ86F7GjK+2RYE7nKtLnLF+KDpHtJjkCb5cOQd7FSrEEIfTGqpgHqsFRBUgaxBwtHITzUFKoIw==
+"@cubejs-backend/templates@1.8.45":
+  version "1.8.45"
+  resolved "https://registry.yarnpkg.com/@cubejs-backend/templates/-/templates-1.8.45.tgz#cf27aa8babde830683399264deab7b96b520bd9e"
+  integrity sha512-YpzSo0Vama2WcyfxwHGAHRuJ6cSDNfOOyeKZDwOdI1Jdqj2bJ522zhKlvsvuvzdZXw4SCnf6+HI8bSTkeUq0pA==
   dependencies:
-    "@cubejs-backend/shared" "1.8.16"
+    "@cubejs-backend/shared" "1.8.45"
     cross-spawn "^7.0.3"
     fs-extra "^11.1.1"
     node-fetch "^2.7.0"
     ramda "^0.32.0"
     source-map-support "^0.5.19"
-    tar "^7.5.22"
+    tar "^8.0.5"
 
-"@cubejs-backend/trino-driver@1.8.16":
-  version "1.8.16"
-  resolved "https://registry.yarnpkg.com/@cubejs-backend/trino-driver/-/trino-driver-1.8.16.tgz#2bb6f232ab92660d88dbd9aa5e8f6d106c12f3e0"
-  integrity sha512-adJye7lNtfOfs40Q1PxI02P410536Gz04+psAAqcNL/jFlaKIAJAo9+HYDSW+pH6y6qqSSO7Ijux6O9gb4//vw==
+"@cubejs-backend/trino-driver@1.8.45":
+  version "1.8.45"
+  resolved "https://registry.yarnpkg.com/@cubejs-backend/trino-driver/-/trino-driver-1.8.45.tgz#30fec09789f192b3a228daac6f6a58e55e88456e"
+  integrity sha512-Lx2dV8drBFV4K4DPdzG0yxWXF/ul+KaFoeRmDOo2nHrna2M1LQMl3l9EYzf7nLnyPyZZiwAvPftkKcFFiWQQQQ==
   dependencies:
-    "@cubejs-backend/base-driver" "1.8.16"
-    "@cubejs-backend/prestodb-driver" "1.8.16"
-    "@cubejs-backend/schema-compiler" "1.8.16"
-    "@cubejs-backend/shared" "1.8.16"
+    "@cubejs-backend/base-driver" "1.8.45"
+    "@cubejs-backend/prestodb-driver" "1.8.45"
+    "@cubejs-backend/schema-compiler" "1.8.45"
+    "@cubejs-backend/shared" "1.8.45"
     node-fetch "^2.7.0"
     presto-client "^1.2.0"
 
-"@cubejs-backend/vertica-driver@1.8.16":
-  version "1.8.16"
-  resolved "https://registry.yarnpkg.com/@cubejs-backend/vertica-driver/-/vertica-driver-1.8.16.tgz#ad8352e440c5ce9dd949c0fe5729ba1b74c6fc9c"
-  integrity sha512-/20sWf1NSr6GHYDfB36QjNG9+z4ylzT4yxHDdob2QUCR5V0b2PTLuVgWzudZhmaeagMU881YlFQrKTmoRdbpcQ==
+"@cubejs-backend/vertica-driver@1.8.45":
+  version "1.8.45"
+  resolved "https://registry.yarnpkg.com/@cubejs-backend/vertica-driver/-/vertica-driver-1.8.45.tgz#36bbe34716c5a77beadde2501ab26e374e4ae1c6"
+  integrity sha512-64Ga8IaDowyim9peYBs3NKfMig36O8+TEABQMp3OrrnWcbZMy04QPc0uBs/q1Pepy4ZbhoVSrlMigMSWu7TlgQ==
   dependencies:
-    "@cubejs-backend/base-driver" "1.8.16"
-    "@cubejs-backend/query-orchestrator" "1.8.16"
-    "@cubejs-backend/schema-compiler" "1.8.16"
-    "@cubejs-backend/shared" "1.8.16"
+    "@cubejs-backend/base-driver" "1.8.45"
+    "@cubejs-backend/query-orchestrator" "1.8.45"
+    "@cubejs-backend/schema-compiler" "1.8.45"
+    "@cubejs-backend/shared" "1.8.45"
     vertica-nodejs "^1.0.3"
 
 "@cubejs-infra/post-installer@^0.2.0":
@@ -3127,68 +3190,68 @@
     enabled "2.0.x"
     kuler "^2.0.0"
 
-"@duckdb/node-api@1.5.5-r.5":
-  version "1.5.5-r.5"
-  resolved "https://registry.yarnpkg.com/@duckdb/node-api/-/node-api-1.5.5-r.5.tgz#731a292d094f80fb6210c58d0b0cd43a3ff79e4a"
-  integrity sha512-ZMX+sel3DjSKbGuQ44Y5Tp5LwYjlJkhB5faKr+9sSMcxixDMSW+8vaTOD1uRDuN9o0udUoCY/XX9PI1haEZuZg==
+"@duckdb/node-api@1.5.6-r.2":
+  version "1.5.6-r.2"
+  resolved "https://registry.yarnpkg.com/@duckdb/node-api/-/node-api-1.5.6-r.2.tgz#cfe96e2156ca51bed28c533e059b3e667cf5ee4c"
+  integrity sha512-xDXSabc44PIe7xzTVYtfXKkp1eqvXJSOPoYfgtcdj5ThYiy1lyNI1AGx8NHIg134pwy2xW4iqQ5IvKXVD/OKPg==
   dependencies:
-    "@duckdb/node-bindings" "1.5.5-r.5"
+    "@duckdb/node-bindings" "1.5.6-r.2"
 
-"@duckdb/node-bindings-darwin-arm64@1.5.5-r.5":
-  version "1.5.5-r.5"
-  resolved "https://registry.yarnpkg.com/@duckdb/node-bindings-darwin-arm64/-/node-bindings-darwin-arm64-1.5.5-r.5.tgz#48c6ca2ea1feaa44099ad05e6a4663fccdd5b5c9"
-  integrity sha512-WJdeLTFy4pRg60rkbp9smtlP1iIQ8ErtIJkxS+2LQtM1ZZMSByyW+3WPpNoKe7IwPtVl2fLlPw7tDmQW4Z974g==
+"@duckdb/node-bindings-darwin-arm64@1.5.6-r.2":
+  version "1.5.6-r.2"
+  resolved "https://registry.yarnpkg.com/@duckdb/node-bindings-darwin-arm64/-/node-bindings-darwin-arm64-1.5.6-r.2.tgz#02cb6a91520724ae74704a7aea40aaf44502dbb7"
+  integrity sha512-JGNh1WQtlXrxDs6/5dmSH0tGBrn4Kl/GTlzay/KlIb0rJLray5c5PdZOl6o+ApOsAbgoQ2tRWuFFtoqwsfPqrQ==
 
-"@duckdb/node-bindings-darwin-x64@1.5.5-r.5":
-  version "1.5.5-r.5"
-  resolved "https://registry.yarnpkg.com/@duckdb/node-bindings-darwin-x64/-/node-bindings-darwin-x64-1.5.5-r.5.tgz#d1bd3dbe974a710c75b07f650eb1cc4003d84431"
-  integrity sha512-rN0KjX13MwVQ5V5ufykolty/tf4SaafOpGWcUA1Cegf98jPeRdsJsEE1IMXn8n3u6WvMSZEVJmHJ3ma4Hr7Vzg==
+"@duckdb/node-bindings-darwin-x64@1.5.6-r.2":
+  version "1.5.6-r.2"
+  resolved "https://registry.yarnpkg.com/@duckdb/node-bindings-darwin-x64/-/node-bindings-darwin-x64-1.5.6-r.2.tgz#dc239456065fefd7576802b65e9c992a06521781"
+  integrity sha512-kx3tVfqytffRXgJ4AN7wB4dBaSS2WrmA0iy3dfIa7tbDYI8bFf+muZp6jtbsWAxhx+BzHV+wRmtMC/Ygmh/FTw==
 
-"@duckdb/node-bindings-linux-arm64-musl@1.5.5-r.5":
-  version "1.5.5-r.5"
-  resolved "https://registry.yarnpkg.com/@duckdb/node-bindings-linux-arm64-musl/-/node-bindings-linux-arm64-musl-1.5.5-r.5.tgz#0ba9913f93cb55704da711d445ff89cde293a2f0"
-  integrity sha512-00z3mYHUBAucp3L73EoftKDdaGOaV8ENELejiT+PK7dFjTzdXxqhJwZ1LaQV1/zEhIecz+x23f6WvFhWw+7XXQ==
+"@duckdb/node-bindings-linux-arm64-musl@1.5.6-r.2":
+  version "1.5.6-r.2"
+  resolved "https://registry.yarnpkg.com/@duckdb/node-bindings-linux-arm64-musl/-/node-bindings-linux-arm64-musl-1.5.6-r.2.tgz#8fb129fa52a9d088cc59f8d23b049563e3c9dffd"
+  integrity sha512-scmH9rLsHc2npzWmJwEmhfPMlG/H3U+sHTqBEPs/eUQfD2OYf5uqo5M87BDOiStBaZICCDEpTnMOxoe4mgh2lw==
 
-"@duckdb/node-bindings-linux-arm64@1.5.5-r.5":
-  version "1.5.5-r.5"
-  resolved "https://registry.yarnpkg.com/@duckdb/node-bindings-linux-arm64/-/node-bindings-linux-arm64-1.5.5-r.5.tgz#bf9215d8ca09b6f4ec481398f5f7e4a707ea9226"
-  integrity sha512-CafH2AIvXtpwDynG3KB/4uEOHRGlFoB7auCRMIwH3BKNIobsANV5LSpDJ3tfyRCFIsK6e8AT1eseWVnu2Dv3cw==
+"@duckdb/node-bindings-linux-arm64@1.5.6-r.2":
+  version "1.5.6-r.2"
+  resolved "https://registry.yarnpkg.com/@duckdb/node-bindings-linux-arm64/-/node-bindings-linux-arm64-1.5.6-r.2.tgz#5c763c81c4fba005c4e1f928a95dab16d4d1b065"
+  integrity sha512-x/JvEl57X19PBlemOAQuyv0gf3QuP+GrnDZKLnCc6rDY/u8tlPYlzPoKHxWgcSu4FKXMSY0RXosgEm9ulMkOhA==
 
-"@duckdb/node-bindings-linux-x64-musl@1.5.5-r.5":
-  version "1.5.5-r.5"
-  resolved "https://registry.yarnpkg.com/@duckdb/node-bindings-linux-x64-musl/-/node-bindings-linux-x64-musl-1.5.5-r.5.tgz#e2aa547b0fcb1d8ee70c966e220a66c1c53d2b86"
-  integrity sha512-S5qEc7F+GjXt85T2xArjjvN5oc/IjtH6zsLJsuo8N3fQolheBCefemIMdZoK2Jik8a0sBxidiS6Ld4qprMPPDw==
+"@duckdb/node-bindings-linux-x64-musl@1.5.6-r.2":
+  version "1.5.6-r.2"
+  resolved "https://registry.yarnpkg.com/@duckdb/node-bindings-linux-x64-musl/-/node-bindings-linux-x64-musl-1.5.6-r.2.tgz#e6c04fa1be91190c7439c25f53a1678adbf246d7"
+  integrity sha512-GyLPoJcDRvi7vJMRnBNmI5kT95aaTVwgaFKBvpROen317oxckaA+OsBJovH+vtJlU7D+i+9mwmGN8wuDQAdJtg==
 
-"@duckdb/node-bindings-linux-x64@1.5.5-r.5":
-  version "1.5.5-r.5"
-  resolved "https://registry.yarnpkg.com/@duckdb/node-bindings-linux-x64/-/node-bindings-linux-x64-1.5.5-r.5.tgz#36f4c1c1fc032489c59a8d042fdeb5bb0fc72de5"
-  integrity sha512-kCyq6BXhn6QXfwF8yVdVKriSSHP+rfVWcJ56cG8qZzlOZpxyvT5WGm6jMshxg4ditLlOsHsIN/D47RYrcjXuHQ==
+"@duckdb/node-bindings-linux-x64@1.5.6-r.2":
+  version "1.5.6-r.2"
+  resolved "https://registry.yarnpkg.com/@duckdb/node-bindings-linux-x64/-/node-bindings-linux-x64-1.5.6-r.2.tgz#fcbf9e7f0c508fa1219855d3097fb22c275d4559"
+  integrity sha512-Vrr5W9xrQB6Xnv4mgFuyzbvjKBrjMCQdAQiIWzcDOuKW+HpJKhjSUuNnOXplFmryy2eTsP/t7fodiqrgDPJYRA==
 
-"@duckdb/node-bindings-win32-arm64@1.5.5-r.5":
-  version "1.5.5-r.5"
-  resolved "https://registry.yarnpkg.com/@duckdb/node-bindings-win32-arm64/-/node-bindings-win32-arm64-1.5.5-r.5.tgz#9d445657921540da75e4682f3aa7c0c20fddb7c7"
-  integrity sha512-L3Mroc23xhqOowWVElni8LgEmsm5e9DdG1y2pLka/1ug3Pl2vpQMl1Phxwz4UEMF8DOBbMgN5BBNrYwG2BFo+g==
+"@duckdb/node-bindings-win32-arm64@1.5.6-r.2":
+  version "1.5.6-r.2"
+  resolved "https://registry.yarnpkg.com/@duckdb/node-bindings-win32-arm64/-/node-bindings-win32-arm64-1.5.6-r.2.tgz#5cf22fb2c72be743ba47ec4972a4c175a397954c"
+  integrity sha512-cHb9onfkRv8UG4iWMguu/5//aiJjzUyVncPEL3qkwmHgWtkgDP2psy8TExwoMvtnA+gTAQlIOebpanQ9ZYyzWw==
 
-"@duckdb/node-bindings-win32-x64@1.5.5-r.5":
-  version "1.5.5-r.5"
-  resolved "https://registry.yarnpkg.com/@duckdb/node-bindings-win32-x64/-/node-bindings-win32-x64-1.5.5-r.5.tgz#97babe80dd4d15541b22ca9573013bc2ba0f5928"
-  integrity sha512-mBGFn8netT/AAhK4TOG6Fw47+Db68CxCVtQ9qfxZc1kZAjds+aYrh17Fd/u5CbTDdxILsrcyuF8q9cUcm54kQA==
+"@duckdb/node-bindings-win32-x64@1.5.6-r.2":
+  version "1.5.6-r.2"
+  resolved "https://registry.yarnpkg.com/@duckdb/node-bindings-win32-x64/-/node-bindings-win32-x64-1.5.6-r.2.tgz#33610c29d3c395e7a532f9fd1bb888e6bef78bb1"
+  integrity sha512-iFPP94+k8ODB0k0FnELFO5vFB3IkI203RiaPa/9gfymE3AaugLFiN/2oOLhKqvowXWzRLuDBF4dJXRAWJDJ0KA==
 
-"@duckdb/node-bindings@1.5.5-r.5":
-  version "1.5.5-r.5"
-  resolved "https://registry.yarnpkg.com/@duckdb/node-bindings/-/node-bindings-1.5.5-r.5.tgz#45fcf42da043c5dbde2e69c08277a5e7c04e15ed"
-  integrity sha512-sR7x91TfBunLqLbdvrcdiPCU+VGEQFPicxh1STZM402fuHW2ituPTAo2bY3IlntsvJShltrKF4R6B+JYPlAPZg==
+"@duckdb/node-bindings@1.5.6-r.2":
+  version "1.5.6-r.2"
+  resolved "https://registry.yarnpkg.com/@duckdb/node-bindings/-/node-bindings-1.5.6-r.2.tgz#fd2c9a6cd7ce1693dfddf91ad5d81573cae69573"
+  integrity sha512-VthQ+73BXaxJCAcMEb5/tsArNaDcQ1DusAzlh7F6VXgoWRnK3F/j5+IQaHnlbSVNuYH5aGDZZIpAUQZvJrshlA==
   dependencies:
     detect-libc "^2.1.2"
   optionalDependencies:
-    "@duckdb/node-bindings-darwin-arm64" "1.5.5-r.5"
-    "@duckdb/node-bindings-darwin-x64" "1.5.5-r.5"
-    "@duckdb/node-bindings-linux-arm64" "1.5.5-r.5"
-    "@duckdb/node-bindings-linux-arm64-musl" "1.5.5-r.5"
-    "@duckdb/node-bindings-linux-x64" "1.5.5-r.5"
-    "@duckdb/node-bindings-linux-x64-musl" "1.5.5-r.5"
-    "@duckdb/node-bindings-win32-arm64" "1.5.5-r.5"
-    "@duckdb/node-bindings-win32-x64" "1.5.5-r.5"
+    "@duckdb/node-bindings-darwin-arm64" "1.5.6-r.2"
+    "@duckdb/node-bindings-darwin-x64" "1.5.6-r.2"
+    "@duckdb/node-bindings-linux-arm64" "1.5.6-r.2"
+    "@duckdb/node-bindings-linux-arm64-musl" "1.5.6-r.2"
+    "@duckdb/node-bindings-linux-x64" "1.5.6-r.2"
+    "@duckdb/node-bindings-linux-x64-musl" "1.5.6-r.2"
+    "@duckdb/node-bindings-win32-arm64" "1.5.6-r.2"
+    "@duckdb/node-bindings-win32-x64" "1.5.6-r.2"
 
 "@elastic/elasticsearch@7.12.0":
   version "7.12.0"
@@ -3617,6 +3680,14 @@
     "@smithy/types" "^4.19.0"
     tslib "^2.6.2"
 
+"@smithy/core@^3.39.0", "@smithy/core@^3.42.0", "@smithy/core@^3.43.2":
+  version "3.43.3"
+  resolved "https://registry.yarnpkg.com/@smithy/core/-/core-3.43.3.tgz#6acf6878578e8998cf6f3e88a9d06d3114274e5b"
+  integrity sha512-rCI4izVySauHo8TDsINIL/iaNoobsAG3jDJC+7+vDv7z1m5RCDaVR7kD5LbACVAG6f2Q62O6D5YOPYQsIUputw==
+  dependencies:
+    "@smithy/types" "^4.21.0"
+    tslib "^2.6.2"
+
 "@smithy/credential-provider-imds@^4.2.11", "@smithy/credential-provider-imds@^4.2.3", "@smithy/credential-provider-imds@^4.4.16", "@smithy/credential-provider-imds@^4.5.2":
   version "4.5.2"
   resolved "https://registry.npmjs.org/@smithy/credential-provider-imds/-/credential-provider-imds-4.5.2.tgz"
@@ -3642,6 +3713,15 @@
   dependencies:
     "@smithy/core" "^3.33.3"
     "@smithy/types" "^4.18.0"
+    tslib "^2.6.2"
+
+"@smithy/fetch-http-handler@^5.8.1":
+  version "5.8.1"
+  resolved "https://registry.yarnpkg.com/@smithy/fetch-http-handler/-/fetch-http-handler-5.8.1.tgz#96679083b3174a3628eac8ceb1188e6a8aa882ff"
+  integrity sha512-h8BdMUrUBhMhMaeK7QqAdINRZezCGuYOCpcOZZ1ewxbHST9rdTd09xwNpvLTYfzDRehxQiReK4SKbdYZxBA+ew==
+  dependencies:
+    "@smithy/core" "^3.39.0"
+    "@smithy/types" "^4.20.0"
     tslib "^2.6.2"
 
 "@smithy/hash-node@^4.2.11", "@smithy/hash-node@^4.2.3":
@@ -3759,6 +3839,15 @@
     "@smithy/types" "^4.19.0"
     tslib "^2.6.2"
 
+"@smithy/node-http-handler@^4.14.2":
+  version "4.14.2"
+  resolved "https://registry.yarnpkg.com/@smithy/node-http-handler/-/node-http-handler-4.14.2.tgz#b3b44ed33af388322f13a1fd48694d1f9d490507"
+  integrity sha512-i1uORV1v3qBqP43ayRKzIdm1q5x14tf8N4Dd06/QUX1Szm6VxHMrTsu20X5E63UFsaNZCRjI4SXG0jDmqYa+3w==
+  dependencies:
+    "@smithy/core" "^3.39.0"
+    "@smithy/types" "^4.20.0"
+    tslib "^2.6.2"
+
 "@smithy/property-provider@^4.2.11", "@smithy/property-provider@^4.2.3":
   version "4.2.11"
   resolved "https://registry.npmjs.org/@smithy/property-provider/-/property-provider-4.2.11.tgz"
@@ -3825,6 +3914,15 @@
     "@smithy/types" "^4.19.0"
     tslib "^2.6.2"
 
+"@smithy/signature-v4@^5.7.6":
+  version "5.7.6"
+  resolved "https://registry.yarnpkg.com/@smithy/signature-v4/-/signature-v4-5.7.6.tgz#54feb719c5246297ab5d97f8a052f36939813560"
+  integrity sha512-pUD4rYByPT0JzealoFbIO5XkyeJxYjrXCjMAdKL16pOKH4aVIY3PnD3RUfWrHv0/NLxQDV4r/uS6RVDdB3sANw==
+  dependencies:
+    "@smithy/core" "^3.42.0"
+    "@smithy/types" "^4.21.0"
+    tslib "^2.6.2"
+
 "@smithy/smithy-client@^4.12.3", "@smithy/smithy-client@^4.9.1":
   version "4.12.3"
   resolved "https://registry.npmjs.org/@smithy/smithy-client/-/smithy-client-4.12.3.tgz"
@@ -3849,6 +3947,13 @@
   version "4.19.0"
   resolved "https://registry.yarnpkg.com/@smithy/types/-/types-4.19.0.tgz#a0dd9c9d7b2a070fc7c3d69efedea8404b3646be"
   integrity sha512-r7jh49VJxGerfAcTQA6gXcKc+98zOp/tqRwzYjgOE+iSQsP6cEU1hq2QzbuipmP68QtYdY9wKEhiCQZIzHgZ4Q==
+  dependencies:
+    tslib "^2.6.2"
+
+"@smithy/types@^4.20.0", "@smithy/types@^4.21.0":
+  version "4.21.0"
+  resolved "https://registry.yarnpkg.com/@smithy/types/-/types-4.21.0.tgz#39960bbe6d30aa3d42752fcd741bf5b2e12f0c3c"
+  integrity sha512-4zXqqxCPZFUQ5ByaqaCrMCiaKo2aJ7df05sVEy+hdWMtDzNXIkPoy8S0ZpgYZSrBAii/3YtLAAkfq92lNeEd0g==
   dependencies:
     tslib "^2.6.2"
 
@@ -5912,17 +6017,10 @@ graphql-scalars@^1.10.0:
   dependencies:
     tslib "^2.5.0"
 
-graphql-tag@^2.12.6:
-  version "2.12.6"
-  resolved "https://registry.npmjs.org/graphql-tag/-/graphql-tag-2.12.6.tgz"
-  integrity sha512-FdSNcu2QQcWnM2VNvSCCDCVS5PpPqpzgFT8+GXzqJuoDd0CBncxCY278u4mhRO7tMgo2JjgJA5aZ+nWSQ/Z+xg==
-  dependencies:
-    tslib "^2.1.0"
-
-graphql@^15.8.0:
-  version "15.10.1"
-  resolved "https://registry.npmjs.org/graphql/-/graphql-15.10.1.tgz"
-  integrity sha512-BL/Xd/T9baO6NFzoMpiMD7YUZ62R6viR5tp/MULVEnbYJXZA//kRNW7J0j1w/wXArgL0sCxhDfK5dczSKn3+cg==
+graphql@^15.11.0:
+  version "15.11.0"
+  resolved "https://registry.yarnpkg.com/graphql/-/graphql-15.11.0.tgz#5cf5b7585e752d2c79fa41f79312c91df5c08ed7"
+  integrity sha512-8k3CvZ3VafZpQhDOOY5/FD6/c9ixG2pUkYBLFOyjI9T5WMrN9AylRWPsPRpI5+PgKXXubTOv/qKWs80TGNOAxA==
 
 gtoken@^7.0.0:
   version "7.1.0"
@@ -6639,6 +6737,11 @@ lru-cache@^11.0.0, lru-cache@^11.1.0:
   version "11.2.2"
   resolved "https://registry.npmjs.org/lru-cache/-/lru-cache-11.2.2.tgz"
   integrity sha512-F9ODfyqML2coTIsQpSkRHnLSZMtkU8Q+mSfcaIyKwy58u+8k5nvAYeiNhsyMARvzNcXJ9QfWVrcPsC9e9rAxtg==
+
+lru-cache@^11.2.4:
+  version "11.6.4"
+  resolved "https://registry.yarnpkg.com/lru-cache/-/lru-cache-11.6.4.tgz#4eb2d69645b6e8e6402d6976d0f6df45a15ced3f"
+  integrity sha512-DGhmmNO2DWLt3F78HM4TyqPfT3sFdQMOwqKvDRqdLfBPBnPeyGrXi+haxlZqTEKiyHO0RPNnlJVs5DrqvTAg+w==
 
 lru-cache@^5.1.1:
   version "5.1.1"
@@ -8117,7 +8220,7 @@ sqlite3@^6.0.1:
   optionalDependencies:
     node-gyp "12.x"
 
-sqlstring@^2.3.1, sqlstring@^2.3.3:
+sqlstring@^2.3.1:
   version "2.3.3"
   resolved "https://registry.npmjs.org/sqlstring/-/sqlstring-2.3.3.tgz"
   integrity sha512-qC9iz2FlN7DQl3+wjwn3802RTyjCx7sDvfQEXchwa6CWOx07/WVfh91gBmQ9fahw8snwGEWU3xGzOt4tFyHLxg==
@@ -8326,7 +8429,7 @@ tar-stream@^2.1.4:
     inherits "^2.0.3"
     readable-stream "^3.1.1"
 
-tar@7.5.22, tar@^7.4.3, tar@^7.5.10, tar@^7.5.22, tar@^7.5.4:
+tar@7.5.22, tar@^7.4.3, tar@^7.5.10, tar@^7.5.22, tar@^7.5.4, tar@^8.0.5:
   version "7.5.22"
   resolved "https://registry.npmjs.org/tar/-/tar-7.5.22.tgz"
   integrity sha512-MFO/QzvtAOmJbkhOaCTvbGcFN9L9b+JunIsDwaKljSOdcLMea3NJ1k9Usz/rjdfSXTq4dfzfeS7W4p4YOAAHeA==
@@ -8475,7 +8578,7 @@ tslib@^2:
   resolved "https://registry.yarnpkg.com/tslib/-/tslib-2.9.1.tgz#8986213ba2f17f38ba39a7c43d0e565a9134ff5f"
   integrity sha512-a4Ux9VKuIMHsOS7ENbEq6hK2ZGYIT27Rtl0E4eD9KqwxhKiQeMZE/9xb3IdYwWaSOyIBQLExhQgXDTYoiCxnWA==
 
-tslib@^2.0.1, tslib@^2.0.3, tslib@^2.1.0, tslib@^2.2.0, tslib@^2.3.1, tslib@^2.5.0, tslib@^2.6.2, tslib@^2.8.0, tslib@^2.8.1:
+tslib@^2.0.1, tslib@^2.0.3, tslib@^2.2.0, tslib@^2.3.1, tslib@^2.5.0, tslib@^2.6.2, tslib@^2.8.0, tslib@^2.8.1:
   version "2.8.1"
   resolved "https://registry.npmjs.org/tslib/-/tslib-2.8.1.tgz"
   integrity sha512-oJFu94HQb+KVduSUQL7wnpmqnfmLsOA/nAh6b6EH0wCEoK0/mPeXU6c3wKDV83MkOuHPRHtSXKKU99IBazS/2w==

@@ -4,10 +4,9 @@ import { dirname, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 const require = createRequire(import.meta.url);
-const SUPPORTED_VERSION = "1.8.16";
+const SUPPORTED_VERSION = "1.8.45";
 const COMPILER_PACKAGE = "@cubejs-backend/schema-compiler";
 const BIGQUERY_PACKAGE = "@cubejs-backend/bigquery-driver";
-const ORCHESTRATOR_PACKAGE = "@cubejs-backend/query-orchestrator";
 const DUCKDB_PACKAGE = "@cubejs-backend/duckdb-driver";
 const SQLITE_PACKAGE = "@cubejs-backend/sqlite-driver";
 const DATABRICKS_PACKAGE = "@cubejs-backend/databricks-jdbc-driver";
@@ -27,16 +26,6 @@ const PATCHED = `        else if (typeof obj === 'string') {
             }
             let code = obj;
             if (!CubeValidator_1.nonStringFields.has(propertyPath[propertyPath.length - 1])) {`;
-
-const BIGQUERY_ORIGINAL = `        const rowStream = new HydrationStream_1.HydrationStream();
-        stream.pipe(rowStream);`;
-
-const BIGQUERY_PATCHED = `        const rowStream = new HydrationStream_1.HydrationStream();
-        // pipe() drops source errors; an unhandled one ("Not found: Table")
-        // is an uncaughtException that kills the refresh worker for every
-        // tenant. Forwarded, it fails only this pre-aggregation build.
-        stream.on('error', (err) => rowStream.destroy(err));
-        stream.pipe(rowStream);`;
 
 const BIGQUERY_DOWNLOAD_ORIGINAL = `    async loadTablesForDataset(dataset) {`;
 
@@ -70,15 +59,6 @@ const BIGQUERY_DOWNLOAD_PATCHED = `    // Read-only rollups: column types from B
         };
     }
     async loadTablesForDataset(dataset) {`;
-
-// Both stream-download paths wrap the driver's row stream the same way.
-const LOADER_ORIGINAL = `                tableData.rowStream.pipe(stream);
-                tableData.rowStream = stream;`;
-
-const LOADER_PATCHED = `                // pipe() drops source errors; forwarded, they reach the upload pipeline
-                tableData.rowStream.on('error', (err) => stream.destroy(err));
-                tableData.rowStream.pipe(stream);
-                tableData.rowStream = stream;`;
 
 // A DuckDB datasource runs tenant SQL (initSql, model SQL, run-sql) inside the
 // Cube process. The patches sandbox it:
@@ -367,16 +347,10 @@ const FIREBOLT_ORIGINAL = `        const username = (0, shared_1.getEnv)('dbUser
 
 const FIREBOLT_PATCHED = `        const username = (0, shared_1.getEnv)('dbUser', { dataSource, preAggregations }) || '';`;
 
-// Cube compiles inclusive dateRange upper bounds with '.999' milliseconds
-// (e.g. '2026-11-24T15:56:59.999Z'). ClickHouse's parseDateTimeBestEffort()
-// returns 1-second DateTime and silently truncates .999, dropping every row in
-// (:59.000, :59.999] on DateTime64(3) columns and breaking exact agreement with
-// bucketed GROUP BY queries. parseDateTime64BestEffort(..., 3) preserves
-// millisecond bounds (matching the timezone branch's toDateTime64(..., 3, tz))
-// while keeping full partition and primary-key index pruning.
-const CLICKHOUSE_DATETIME_CAST_ORIGINAL = `        return \`parseDateTimeBestEffort(\${value})\`;`;
-const CLICKHOUSE_DATETIME_CAST_PATCHED = `        return \`parseDateTime64BestEffort(\${value}, 3)\`;`;
-
+// Cube compiles inclusive upper bounds with '.999' milliseconds. Plain range
+// filters keep them since 1.8.19; the generated date series and the literals of
+// the SQL API still go through parseDateTimeBestEffort(), a 1-second DateTime
+// that drops every row in (:59.000, :59.999] on DateTime64(3) columns.
 const CLICKHOUSE_SERIES_SQL_ORIGINAL =
   "        return `SELECT parseDateTimeBestEffort(arrayJoin(['${datesFrom.join('\\',\\'')}'])) as date_from, parseDateTimeBestEffort(arrayJoin(['${datesTo.join('\\',\\'')}'])) as date_to`;";
 const CLICKHOUSE_SERIES_SQL_PATCHED =
@@ -392,13 +366,26 @@ const CLICKHOUSE_TIME_SERIES_SELECT_ORIGINAL =
 const CLICKHOUSE_TIME_SERIES_SELECT_PATCHED =
   "        templates.statements.time_series_select = 'SELECT parseDateTime64BestEffort(dates.f, 3) date_from, parseDateTime64BestEffort(dates.t, 3) date_to \\n' +";
 
+// Cube now selects a boolean dimension as toBool(...). That turns the
+// 1/0 of a UInt8 column into true/false and fails on the list and map columns
+// tenants declare as boolean. Select the column as it is, as before.
+const CLICKHOUSE_BOOLEAN_ORIGINAL =
+  "    wrapBooleanDimension(sql) {\n        return `toBool(${sql})`;";
+const CLICKHOUSE_BOOLEAN_PATCHED =
+  "    wrapBooleanDimension(sql) {\n        return sql;";
+
+const CLICKHOUSE_BOOLEAN_TEMPLATE_ORIGINAL =
+  "templates.expressions.wrap_boolean_dimension = 'toBool({{ expr }})';";
+const CLICKHOUSE_BOOLEAN_TEMPLATE_PATCHED =
+  "templates.expressions.wrap_boolean_dimension = '{{ expr }}';";
+
 const occurrences = (source, value) => source.split(value).length - 1;
 
-function applyPatch(source, original, patched, label, expected = 1) {
+function applyPatch(source, original, patched, label) {
   if (source.includes(patched)) return { source, changed: false };
-  if (occurrences(source, original) !== expected) {
+  if (occurrences(source, original) !== 1) {
     throw new Error(
-      `Refusing to patch Cube ${label}: expected source anchor was not found exactly ${expected === 1 ? "once" : `${expected} times`}`,
+      `Refusing to patch Cube ${label}: expected source anchor was not found exactly once`,
     );
   }
   return { source: source.replaceAll(original, patched), changed: true };
@@ -406,10 +393,6 @@ function applyPatch(source, original, patched, label, expected = 1) {
 
 export function patchCompilerSource(source) {
   return applyPatch(source, ORIGINAL, PATCHED, "YAML compiler");
-}
-
-export function patchBigQueryDriverSource(source) {
-  return applyPatch(source, BIGQUERY_ORIGINAL, BIGQUERY_PATCHED, "BigQuery driver");
 }
 
 export function patchBigQueryDownloadSource(source) {
@@ -454,15 +437,12 @@ export function patchFireboltDriverSource(source) {
 
 export function patchClickHouseQuerySource(source) {
   return applyPatches(source, [
-    [CLICKHOUSE_DATETIME_CAST_ORIGINAL, CLICKHOUSE_DATETIME_CAST_PATCHED, "ClickHouse dateTimeCast millisecond precision"],
     [CLICKHOUSE_SERIES_SQL_ORIGINAL, CLICKHOUSE_SERIES_SQL_PATCHED, "ClickHouse seriesSql millisecond precision"],
     [CLICKHOUSE_TIMESTAMP_LITERAL_ORIGINAL, CLICKHOUSE_TIMESTAMP_LITERAL_PATCHED, "ClickHouse timestamp_literal millisecond precision"],
     [CLICKHOUSE_TIME_SERIES_SELECT_ORIGINAL, CLICKHOUSE_TIME_SERIES_SELECT_PATCHED, "ClickHouse time_series_select millisecond precision"],
+    [CLICKHOUSE_BOOLEAN_ORIGINAL, CLICKHOUSE_BOOLEAN_PATCHED, "ClickHouse boolean dimension"],
+    [CLICKHOUSE_BOOLEAN_TEMPLATE_ORIGINAL, CLICKHOUSE_BOOLEAN_TEMPLATE_PATCHED, "ClickHouse boolean dimension template"],
   ]);
-}
-
-export function patchPreAggregationLoaderSource(source) {
-  return applyPatch(source, LOADER_ORIGINAL, LOADER_PATCHED, "pre-aggregation loader", 2);
 }
 
 async function supportedPackageRoot(name) {
@@ -493,16 +473,7 @@ export async function patchInstalledCompiler() {
     await supportedPackageRoot(BIGQUERY_PACKAGE),
     "dist/src/BigQueryDriver.js",
   );
-  const bigQueryChanged = await patchFile(bigQueryPath, (source) => {
-    const stream = patchBigQueryDriverSource(source);
-    const download = patchBigQueryDownloadSource(stream.source);
-    return { source: download.source, changed: stream.changed || download.changed };
-  });
-  const loaderPath = resolve(
-    await supportedPackageRoot(ORCHESTRATOR_PACKAGE),
-    "dist/src/orchestrator/PreAggregationLoader.js",
-  );
-  const loaderChanged = await patchFile(loaderPath, patchPreAggregationLoaderSource);
+  const bigQueryChanged = await patchFile(bigQueryPath, patchBigQueryDownloadSource);
   const duckDbPath = resolve(
     await supportedPackageRoot(DUCKDB_PACKAGE),
     "dist/src/DuckDBDriver.js",
@@ -527,12 +498,11 @@ export async function patchInstalledCompiler() {
     compilerPath,
     clickHouseQueryPath,
     bigQueryPath,
-    loaderPath,
     duckDbPath,
     sqlitePath,
     databricksPath,
     fireboltPath,
-    changed: yamlChanged || clickHouseChanged || bigQueryChanged || loaderChanged || duckDbChanged || sqliteChanged || databricksChanged || fireboltChanged,
+    changed: yamlChanged || clickHouseChanged || bigQueryChanged || duckDbChanged || sqliteChanged || databricksChanged || fireboltChanged,
   };
 }
 
@@ -543,7 +513,7 @@ if (
   const result = await patchInstalledCompiler();
   console.log(
     result.changed
-      ? `Patched Cube ${SUPPORTED_VERSION} YAML metadata handling + ClickHouse DateTime64 millisecond bounds + stream error forwarding + BigQuery read-only types + DuckDB lockdown + SQLite attach limit + JDBC class path + Firebolt env login`
-      : `Cube ${SUPPORTED_VERSION} YAML metadata + ClickHouse DateTime64 millisecond bounds + stream error forwarding + BigQuery read-only type + DuckDB lockdown + SQLite attach limit + JDBC class path + Firebolt env login patches already applied`,
+      ? `Patched Cube ${SUPPORTED_VERSION} YAML metadata handling + ClickHouse DateTime64 millisecond bounds + BigQuery read-only types + DuckDB lockdown + SQLite attach limit + JDBC class path + Firebolt env login`
+      : `Cube ${SUPPORTED_VERSION} YAML metadata + ClickHouse DateTime64 millisecond bounds + BigQuery read-only type + DuckDB lockdown + SQLite attach limit + JDBC class path + Firebolt env login patches already applied`,
   );
 }
