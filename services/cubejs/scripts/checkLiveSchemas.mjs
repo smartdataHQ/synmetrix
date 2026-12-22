@@ -1,6 +1,9 @@
 import { createRequire } from "node:module";
 
-import { getDataSources } from "../src/utils/dataSourceHelpers.js";
+import {
+  getDataSources,
+  getVersionModelCode,
+} from "../src/utils/dataSourceHelpers.js";
 import { checkLiveSchemaCompatibility } from "../src/utils/liveSchemaCompatibility.js";
 
 const require = createRequire(import.meta.url);
@@ -9,6 +12,14 @@ const compilerVersion = require(
 ).version;
 
 const dataSources = await getDataSources();
+// getDataSources lists the models without their code (it is read once per version).
+for (const dataSource of dataSources) {
+  for (const { versions } of dataSource.branches) {
+    for (const version of versions) {
+      version.dataschemas = await getVersionModelCode(version.id);
+    }
+  }
+}
 const summary = await checkLiveSchemaCompatibility(dataSources);
 
 // This is the complete output contract. Never add tenant, datasource, schema,
