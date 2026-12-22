@@ -3,7 +3,7 @@
  * that build.
  *
  * Cube's `getCompilerApi` reads its compiler cache, awaits, then writes it
- * (server-core 1.8.16, core/server.js). Requests that resume in the same tick
+ * (server-core 1.8.45, core/server.js). Requests that resume in the same tick
  * all miss, each builds its own CompilerApi, and each of those compiles the
  * same model with its own transpile worker pool. On dev, 2026-11-19, that took
  * a pod from 0.5 to over 2 GiB within seconds and it was OOM-killed, three

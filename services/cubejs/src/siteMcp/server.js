@@ -57,7 +57,7 @@ function buildInstructions(auth) {
       ? "**READ-ONLY SESSION**: Only read-only discovery, validation, and query actions are permitted; write actions are disabled."
       : "**READ/WRITE SESSION**: Always inspect (`overview` -> `list_tables`/`probe_table` -> `read_file`) and run `validate` before `save_file` or `delete_file`.",
     "- Every tool call requires a concise plain-language `why` sentence (1-500 chars).",
-    "- Read `site://guide` and `manage://semantic-layer/guide` for Cube 1.8.16 authoring conventions, or browse `fraios://cubes/{cubeName}`.",
+    "- Read `site://guide` and `manage://semantic-layer/guide` for Cube 1.8.45 authoring conventions, or browse `fraios://cubes/{cubeName}`.",
   ].join("\n");
 }
 
@@ -78,7 +78,7 @@ function listResourcesForAuth(auth) {
       name: "manage-semantic-layer-guide",
       title: "fraiOS Semantic Layer Authoring Playbook",
       description:
-        "Cube 1.8.16 YAML authoring workflow, table probing, validation gates, single-file save/delete, and rollback.",
+        "Cube 1.8.45 YAML authoring workflow, table probing, validation gates, single-file save/delete, and rollback.",
       mimeType: "text/markdown",
     });
   }
@@ -289,7 +289,7 @@ async function handleJsonRpcMessage(rpc, auth, opts) {
     return {
       status: 200,
       body: jsonRpcResult(id, {
-        description: "Guided Cube 1.8.16 Semantic Layer authoring workflow",
+        description: "Guided Cube 1.8.45 Semantic Layer authoring workflow",
         messages: [{ role: "user", content: { type: "text", text } }],
       }),
     };

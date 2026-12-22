@@ -11,13 +11,13 @@ You are connected directly to a customer-site **fraiOS Semantic Layer** (\`synme
 
 ## Tools Hosted on This Site Endpoint
 - \`site.whoami\` (\`action="get"\`): inspect verified user, organization, siteId, scopes, and read-only mode.
-- \`manage.semantic_layer\`: discover datasources/tables/branches, probe live table columns, inspect and edit single Cube YAML files under Cube 1.8.16 compile validation (\`validate\`, \`save_file\`, \`delete_file\`), run branch-scoped Cube queries (\`query\` with optional \`includeSql\`) & \`run_sql\`, diff/rollback versions, and inspect query logs.
+- \`manage.semantic_layer\`: discover datasources/tables/branches, probe live table columns, inspect and edit single Cube YAML files under Cube 1.8.45 compile validation (\`validate\`, \`save_file\`, \`delete_file\`), run branch-scoped Cube queries (\`query\` with optional \`includeSql\`) & \`run_sql\`, diff/rollback versions, and inspect query logs.
 - \`manage.analytics_models\`: read-only cube discovery (\`list_datasources\`, \`list_cubes\`, \`describe_cube\`, \`discover_dynamic\`, \`dimension_values\`, bounded \`preview_query\`).
 - \`manage.dashboards\` (\`action="smoke_test"\`): run bounded live panel verification directly against this site's Cube engine without cloud relay.
 
 ## Resources & Prompts
 - \`site://guide\` — this site overview.
-- \`manage://semantic-layer/guide\` — Cube 1.8.16 YAML authoring playbook and validation gates.
+- \`manage://semantic-layer/guide\` — Cube 1.8.45 YAML authoring playbook and validation gates.
 - \`fraios://cubes/{cubeName}\` — live single-cube schema metadata.
 - Prompt \`author-semantic-model\` — guided discover -> probe -> validate -> save -> verify workflow.
 `;
@@ -32,7 +32,7 @@ export const SEMANTIC_LAYER_GUIDE_MARKDOWN = `# fraiOS Semantic Layer Authoring 
 5. **Prove execution**: Call \`query(datasourceId=..., branchId=..., query={...}, includeSql=true)\` against the edited branch to confirm real execution and inspect generated SQL.
 6. **Version recovery**: Use \`list_versions\` -> \`diff_versions\` -> \`rollback\` whenever a change needs reverting.
 
-## Cube 1.8.16 YAML Gates
+## Cube 1.8.45 YAML Gates
 - Use \`sql_table\` or \`sql\` (never legacy \`sqlTable\`), \`primary_key: true\` on join keys, and \`CUBE\` / \`{CUBE}\` references cleanly.
 - Prefer single-file \`save_file\` / \`delete_file\` over whole-branch rewrites so sibling models are never dropped.
 `;
@@ -282,7 +282,7 @@ export const SITE_MCP_TOOLS = [
     group: "dashboards",
     title: "Author, validate & administer Semantic Layer models (On-Prem Site)",
     description:
-      "Direct on-prem Semantic Layer (Cube.js / Synmetrix) lifecycle tool: discover datasources/tables/branches, probe live table columns, inspect and save/delete single Cube YAML files under Cube 1.8.16 compile gates, generate models, run branch-scoped Cube queries (with optional SQL) & raw SQL, diff/rollback versions, and inspect query logs. Read manage://semantic-layer/guide for conventions.",
+      "Direct on-prem Semantic Layer (Cube.js / Synmetrix) lifecycle tool: discover datasources/tables/branches, probe live table columns, inspect and save/delete single Cube YAML files under Cube 1.8.45 compile gates, generate models, run branch-scoped Cube queries (with optional SQL) & raw SQL, diff/rollback versions, and inspect query logs. Read manage://semantic-layer/guide for conventions.",
     readOnly: false,
     destructive: true,
     idempotent: false,

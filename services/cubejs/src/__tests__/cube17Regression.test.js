@@ -10,9 +10,7 @@ import { escapeCSVField } from "../utils/csvSerializer.js";
 import { validateFormat } from "../utils/formatValidator.js";
 import {
   patchBigQueryDownloadSource,
-  patchBigQueryDriverSource,
   patchClickHouseQuerySource,
-  patchPreAggregationLoaderSource,
   patchCompilerSource,
   patchDatabricksClassPathSource,
   patchDuckDbDriverSource,
@@ -40,10 +38,10 @@ const CORPUS = {
   pre_aggregations: ["../routes/__tests__/validateInBranch.corpus.test.js"],
 };
 
-describe("Cube 1.7.30 to 1.8.16 comparative corpus", () => {
+describe("Cube 1.8.16 to 1.8.45 comparative corpus", () => {
   it("runs only an explicitly supported Cube runtime", () => {
     assert.ok(
-      ["1.7.30", "1.8.16"].includes(runtimeVersion),
+      ["1.8.16", "1.8.45"].includes(runtimeVersion),
       `unsupported Cube runtime in comparative corpus: ${runtimeVersion}`,
     );
     if (process.env.CUBE_RUNTIME_EXPECTED_VERSION) {
@@ -114,41 +112,6 @@ after`;
     );
   });
 
-  it("guards the BigQuery stream-error patch against upstream source drift", () => {
-    const source = `before
-        const rowStream = new HydrationStream_1.HydrationStream();
-        stream.pipe(rowStream);
-after`;
-    const first = patchBigQueryDriverSource(source);
-    assert.equal(first.changed, true);
-    assert.match(first.source, /stream\.on\('error', \(err\) => rowStream\.destroy\(err\)\);/);
-    assert.deepEqual(patchBigQueryDriverSource(first.source), {
-      source: first.source,
-      changed: false,
-    });
-    assert.throws(
-      () => patchBigQueryDriverSource("unexpected driver source"),
-      /expected source anchor was not found exactly once/,
-    );
-  });
-
-  it("guards the loader stream-error patch against upstream source drift", () => {
-    const site = `
-                tableData.rowStream.pipe(stream);
-                tableData.rowStream = stream;`;
-    const first = patchPreAggregationLoaderSource(`before${site}\nmiddle${site}\nafter`);
-    assert.equal(first.changed, true);
-    assert.equal(first.source.split("stream.destroy(err)").length - 1, 2);
-    assert.deepEqual(patchPreAggregationLoaderSource(first.source), {
-      source: first.source,
-      changed: false,
-    });
-    assert.throws(
-      () => patchPreAggregationLoaderSource(`before${site}\nafter`),
-      /expected source anchor was not found exactly 2 times/,
-    );
-  });
-
   it("fails a BigQuery pre-aggregation download instead of crashing on a query-stream error", async () => {
     const { BigQueryDriver } = require("@cubejs-backend/bigquery-driver");
     const { PreAggregationLoader } = require(
@@ -160,16 +123,16 @@ after`;
       createQueryStream: () => source,
       dataset: () => ({ table: () => ({ getMetadata: async () => [{ schema: { fields: [] } }] }) }),
     };
-    const loader = {
+    const loader = Object.assign(Object.create(PreAggregationLoader.prototype), {
       preAggregation: { preAggregationId: "cube.rollup" },
       getUnloadOptions: () => ({}),
       getStreamingOptions: () => ({}),
       logger: () => {},
-    };
+    });
 
     // the loader's own path: driver.stream(), then its LargeStreamWarning wrap
-    const { rowStream } = await PreAggregationLoader.prototype.getTableDataWithTempTable.call(
-      loader, driver, "pre_aggregations_x.t", (p) => p, {}, { csvImport: true, streamImport: true },
+    const { rowStream } = await loader.getTableDataWithTempTable(
+      driver, "pre_aggregations_x.t", (p) => p, {}, { csvImport: true, streamImport: true },
     );
     const loaded = pipeline(rowStream, new Writable({ objectMode: true, write: (_row, _enc, done) => done() }));
     source.emit("error", new Error("Not found: Table p:pre_aggregations_x.t"));
@@ -533,7 +496,6 @@ y`);
 
   it("preserves millisecond upper bounds on ClickHouse dateRange queries via parseDateTime64BestEffort", async () => {
     const sample = [
-      "        return `parseDateTimeBestEffort(${value})`;",
       "        return `SELECT parseDateTimeBestEffort(arrayJoin(['${datesFrom.join('\\',\\'')}'])) as date_from, parseDateTimeBestEffort(arrayJoin(['${datesTo.join('\\',\\'')}'])) as date_to`;",
       "        templates.expressions.timestamp_literal = 'parseDateTimeBestEffort(\\'{{ value }}\\')';",
       "        templates.statements.time_series_select = 'SELECT parseDateTimeBestEffort(dates.f) date_from, parseDateTimeBestEffort(dates.t) date_to \\n' +",

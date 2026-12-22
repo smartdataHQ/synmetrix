@@ -116,6 +116,10 @@ export function installAggregateRouting(cubejs, deps = {}) {
   } = deps;
   const catalog = deps.catalog || createCatalog({ driverFor, now });
 
+  // Cube (since 1.8.17) remembers the app id of a context object, and routing marks
+  // the context after Cube first asked: the marked request would keep the source model.
+  if (cubejs.options?.contextToAppId) cubejs.contextToAppId = cubejs.options.contextToAppId;
+
   const gateway = cubejs.apiGateway();
   if (typeof gateway?.getNormalizedQueries !== "function") {
     log("aggregate routing not installed: this Cube version has no gateway.getNormalizedQueries");
