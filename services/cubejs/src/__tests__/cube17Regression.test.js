@@ -499,10 +499,12 @@ y`);
       "        return `SELECT parseDateTimeBestEffort(arrayJoin(['${datesFrom.join('\\',\\'')}'])) as date_from, parseDateTimeBestEffort(arrayJoin(['${datesTo.join('\\',\\'')}'])) as date_to`;",
       "        templates.expressions.timestamp_literal = 'parseDateTimeBestEffort(\\'{{ value }}\\')';",
       "        templates.statements.time_series_select = 'SELECT parseDateTimeBestEffort(dates.f) date_from, parseDateTimeBestEffort(dates.t) date_to \\n' +",
+      "    wrapBooleanDimension(sql) {\n        return `toBool(${sql})`;",
+      "        templates.expressions.wrap_boolean_dimension = 'toBool({{ expr }})';",
     ].join("\n");
     const first = patchClickHouseQuerySource(sample);
     assert.equal(first.changed, true);
-    assert.doesNotMatch(first.source, /parseDateTimeBestEffort\(/);
+    assert.doesNotMatch(first.source, /parseDateTimeBestEffort\(|toBool\(/);
     assert.deepEqual(patchClickHouseQuerySource(first.source), { source: first.source, changed: false });
     assert.throws(
       () => patchClickHouseQuerySource("unexpected clickhouse query source"),
@@ -519,6 +521,9 @@ y`);
       - name: ts
         sql: timestamp
         type: time
+      - name: tags
+        sql: tags
+        type: boolean
     measures:
       - name: qty
         sql: quantity
@@ -552,6 +557,17 @@ y`);
     }).buildSqlAndParams();
     assert.match(nativeSql, /parseDateTime64BestEffort\(/);
     assert.doesNotMatch(nativeSql, /parseDateTimeBestEffort\(/);
+
+    // Tenants declare list and map columns as boolean; toBool() refuses them.
+    for (const useNativeSqlPlanner of [false, true]) {
+      const [booleanSql] = new ClickHouseQuery(compilers, {
+        dimensions: ["sales_lines.tags"],
+        timezone: "UTC",
+        useNativeSqlPlanner,
+      }).buildSqlAndParams();
+      assert.match(booleanSql, /`sales_lines`\.tags `sales_lines__tags`/);
+      assert.doesNotMatch(booleanSql, /toBool\(/);
+    }
   });
 
   it("does not embed a comparison result in the test source", async () => {

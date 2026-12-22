@@ -366,6 +366,19 @@ const CLICKHOUSE_TIME_SERIES_SELECT_ORIGINAL =
 const CLICKHOUSE_TIME_SERIES_SELECT_PATCHED =
   "        templates.statements.time_series_select = 'SELECT parseDateTime64BestEffort(dates.f, 3) date_from, parseDateTime64BestEffort(dates.t, 3) date_to \\n' +";
 
+// Cube now selects a boolean dimension as toBool(...). That turns the
+// 1/0 of a UInt8 column into true/false and fails on the list and map columns
+// tenants declare as boolean. Select the column as it is, as before.
+const CLICKHOUSE_BOOLEAN_ORIGINAL =
+  "    wrapBooleanDimension(sql) {\n        return `toBool(${sql})`;";
+const CLICKHOUSE_BOOLEAN_PATCHED =
+  "    wrapBooleanDimension(sql) {\n        return sql;";
+
+const CLICKHOUSE_BOOLEAN_TEMPLATE_ORIGINAL =
+  "templates.expressions.wrap_boolean_dimension = 'toBool({{ expr }})';";
+const CLICKHOUSE_BOOLEAN_TEMPLATE_PATCHED =
+  "templates.expressions.wrap_boolean_dimension = '{{ expr }}';";
+
 const occurrences = (source, value) => source.split(value).length - 1;
 
 function applyPatch(source, original, patched, label) {
@@ -427,6 +440,8 @@ export function patchClickHouseQuerySource(source) {
     [CLICKHOUSE_SERIES_SQL_ORIGINAL, CLICKHOUSE_SERIES_SQL_PATCHED, "ClickHouse seriesSql millisecond precision"],
     [CLICKHOUSE_TIMESTAMP_LITERAL_ORIGINAL, CLICKHOUSE_TIMESTAMP_LITERAL_PATCHED, "ClickHouse timestamp_literal millisecond precision"],
     [CLICKHOUSE_TIME_SERIES_SELECT_ORIGINAL, CLICKHOUSE_TIME_SERIES_SELECT_PATCHED, "ClickHouse time_series_select millisecond precision"],
+    [CLICKHOUSE_BOOLEAN_ORIGINAL, CLICKHOUSE_BOOLEAN_PATCHED, "ClickHouse boolean dimension"],
+    [CLICKHOUSE_BOOLEAN_TEMPLATE_ORIGINAL, CLICKHOUSE_BOOLEAN_TEMPLATE_PATCHED, "ClickHouse boolean dimension template"],
   ]);
 }
 
