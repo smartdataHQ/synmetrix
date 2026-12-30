@@ -55,9 +55,16 @@ const buildSqlSecurityContext = (sqlCredentials) => {
     teamSettings,
   );
 
+  // The login's own policy. One without an entry for this data source, or that
+  // could not be read, allows nothing.
+  const loginAccessList = sqlCredentials.access_list_id
+    ? sqlCredentials.access_list?.config?.datasources?.[dataSourceId]?.cubes || {}
+    : null;
+
   return {
     dataSource: dataSourceContext,
     ...dataSourceAccessList,
+    loginAccessList,
     teamProperties: teamSettings,
     memberProperties,
   };

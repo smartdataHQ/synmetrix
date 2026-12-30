@@ -243,6 +243,10 @@ const sqlCredentialsQuery = `
       }
       password
       username
+      access_list_id
+      access_list {
+        config
+      }
       datasource {
         ${sourceFragment}
         ${activeBranchModelsFragment}

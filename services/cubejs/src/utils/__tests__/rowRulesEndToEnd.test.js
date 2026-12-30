@@ -219,3 +219,56 @@ describe("row rules on Cube 1.8 member paths (end to end)", () => {
     );
   });
 });
+
+// Query shapes as Cube 1.8.45's SQL server sends them.
+describe("access lists cover everything a query reads", () => {
+  const list = {
+    orders: { dimensions: ["orders.id", "orders.created_at"], measures: ["orders.count"] },
+  };
+  const as = (scope) => {
+    const ctx = context();
+    Object.assign(ctx.securityContext.userScope, scope);
+    return ctx;
+  };
+  const sql = (cube, text) => ({ cubeName: cube, name: "x", expression: [cube, `return \`${text}\``] });
+  const refused = {
+    "a filter on a hidden column": { measures: ["orders.count"], filters: [{ or: [{ member: "users.city", operator: "equals", values: ["x"] }] }] },
+    "dates of a hidden cube": { timeDimensions: [{ dimension: "events.id", granularity: "month" }] },
+    "a join to a hidden cube": { measures: ["orders.count"], joinHints: [["orders", "users"]] },
+    "sorting by a hidden column": { measures: ["orders.count"], order: [["orders.customer.city", "asc"]] },
+    "a calculated hidden column": { dimensions: [sql("orders", "UPPER(${orders.secret})")] },
+    "a count of a hidden cube": { measures: [sql("events", "COUNT(*)")] },
+    "a filtered measure on a hidden column": {
+      measures: [{ cubeName: "orders", name: "m", expression: { type: "PatchMeasure", sourceMeasure: "orders.count", addFilters: [["orders", "return `${orders.secret} = 1`"]] } }],
+    },
+    "a subquery joined on a hidden column": {
+      dimensions: ["orders.id"], subqueryJoins: [{ sql: "SELECT 1", on: sql("orders", "${orders.secret} = sq.p"), alias: "sq" }],
+    },
+  };
+  // A login's own list holds even when its owner is a team owner.
+  const limited = {
+    person: { role: "member", hasAccessList: true, dataSourceAccessList: list },
+    login: { role: "owner", loginAccessList: list },
+  };
+  for (const [who, scope] of Object.entries(limited)) {
+    for (const [what, query] of Object.entries(refused)) {
+      it(`${who}: refuses ${what}`, () => assert.rejects(queryRewrite(structuredClone(query), as(scope)), /403/));
+    }
+    it(`${who}: allows listed columns, plain and calculated`, () =>
+      queryRewrite(
+        {
+          measures: ["orders.count", sql("orders", "ROUND(${orders.count}, 2)")],
+          timeDimensions: [{ dimension: "orders.created_at", granularity: "month" }],
+          filters: [{ member: "orders.id", operator: "equals", values: ["1"] }],
+          order: [["orders.count", "desc"], ["x", "asc"]],
+        },
+        as(scope),
+      ));
+  }
+  it("is not tripped by the filters row rules add, and an empty list allows nothing", async () => {
+    const events = { events: { measures: ["events.count"] } };
+    const query = await queryRewrite({ measures: ["events.count"] }, as({ loginAccessList: events }));
+    assert.equal(query.filters[0].member, "events.partition");
+    await assert.rejects(queryRewrite({ measures: ["orders.count"] }, as({ loginAccessList: {} })), /403/);
+  });
+});

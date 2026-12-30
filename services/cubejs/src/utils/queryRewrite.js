@@ -473,13 +473,73 @@ export function queryInstances(query, cubeToTable, { resolve, strict = false } =
   return instances;
 }
 
+// The members a member expression reads. Cube's SQL server writes every column
+// into the expression's SQL as ${cube.member}; anything else is refused.
+const expressionMembers = (member) => {
+  const { expression } = member;
+  const parts = Array.isArray(expression)
+    ? [expression]
+    : [[`\${${expression.sourceMeasure}}`], ...(expression.addFilters || [])];
+  return parts.flatMap((part) => {
+    const sql = Array.isArray(part) ? part[part.length - 1] : null;
+    if (typeof sql !== "string") refuseMember("filter", "has a shape the access policy can't read");
+    return [...sql.matchAll(/\$\{([^}]*)\}/g)].map(([, ref]) => {
+      const name = ref.trim();
+      if (!/^\w+(\.\w+)+$/.test(name)) refuseMember(name, "is a reference the access policy can't read");
+      return name;
+    });
+  });
+};
+
+/**
+ * Everything a query reads must be on the access list: selected, filtered,
+ * grouped by date, sorted or joined. A hidden column used only in a filter
+ * still tells its values. Runs on the query as asked, before row rules add
+ * their own filters. Exported for tests.
+ */
+export function assertAccessList(query, accessList, cubeToTable, resolve) {
+  if (!accessList) {
+    throw new Error("403: You have no access to the datasource");
+  }
+  const allowed = new Set(Object.values(accessList).flatMap(getColumnsArray));
+  const allowedCubes = new Set([...allowed].map((name) => name.split(".")[0]));
+
+  // Expressions first: queryInstances (strict) refuses shapes it can't read.
+  for (const cube of queryInstances(query, cubeToTable, { resolve, strict: true }).values()) {
+    if (!allowedCubes.has(cube)) {
+      throw new Error(`403: You have no access to "${cube}" cube`);
+    }
+  }
+
+  const asked = [
+    ...queryMembers(query),
+    ...orderMembers(query),
+    ...(query.subqueryJoins || []).map((join) => join?.on),
+  ].flatMap((member) => (typeof member === "string" ? [member] : expressionMembers(member)));
+
+  for (const cn of asked) {
+    // Sorting by a calculated column names its alias; the column is checked itself.
+    if (!cn.includes(".")) continue;
+    // An aliased path reads its target cube's member: orders.customer.city
+    // needs access to users.city.
+    const { instance, cube } = memberInstance(cn, cubeToTable, resolve);
+    const name = instance !== cube ? `${cube}.${cn.slice(instance.length + 1)}` : cn;
+    // cube.time.month is the time dimension at a granularity.
+    const [cubeName, memberName] = name.split(".");
+    if (!allowed.has(name) && !(cubeName === cube && allowed.has(`${cube}.${memberName}`))) {
+      throw new Error(`403: You have no access to "${cn}" cube property`);
+    }
+  }
+}
+
 /**
  * Rewrite a query based on the user's permissions.
- * 1. Apply rule-based row filtering (all roles, including owner/admin)
+ * 1. Check the query against the access lists: the person's (non-owner/non-admin
+ *    only) and the SQL login's own, which holds whoever owns the login.
+ * 2. Apply rule-based row filtering (all roles, including owner/admin)
  *    Rules are defined by source table name — they apply to ALL cubes
  *    backed by that table, not just cubes with a matching name.
  *    Skipped for teams in CUBEJS_ROW_RULES_EXEMPT_PARTITIONS.
- * 2. Apply field-level access list check (non-owner/non-admin only)
  */
 const queryRewrite = async (query, { securityContext, resolveMemberPath, requestId }) => {
   // Retired managed enrichment cubes remain unavailable even if an old
@@ -504,6 +564,7 @@ const queryRewrite = async (query, { securityContext, resolveMemberPath, request
   const {
     dataSourceAccessList,
     hasAccessList,
+    loginAccessList,
     role,
     teamProperties,
     memberProperties,
@@ -533,6 +594,17 @@ const queryRewrite = async (query, { securityContext, resolveMemberPath, request
   // --- Step 0b: Partition pruning (applies to ALL roles, before any rule) ---
   const { schemaVersion, files, fileChecksums } = userScope.dataSource;
   const cubeToTable = await buildCubeToTableMap(schemaVersion, files, fileChecksums);
+
+  // --- Access lists, on the query as asked: the steps below add filters of their own ---
+  // No list assigned = no restriction: members start without one and get full
+  // access until an admin assigns one.
+  if (hasAccessList && !["owner", "admin"].includes(role)) {
+    assertAccessList(query, dataSourceAccessList, cubeToTable, resolveMemberPath);
+  }
+  if (loginAccessList) {
+    assertAccessList(query, loginAccessList, cubeToTable, resolveMemberPath);
+  }
+
   applyPartitionPruning(query, cubeToTable, undefined, resolveMemberPath);
 
   // --- Step 1: Rule-based row filtering (applies to ALL roles) ---
@@ -631,42 +703,6 @@ const queryRewrite = async (query, { securityContext, resolveMemberPath, request
       return query;
     }
   }
-
-  // --- Step 2: Field-level access list check (non-owner/non-admin only) ---
-  if (["owner", "admin"].includes(role)) {
-    return query;
-  }
-
-  // No access list assigned (access_list_id is NULL) → no restrictions configured.
-  // Auto-provisioned members start without an access list and get full access
-  // until an admin explicitly assigns one to scope their permissions.
-  if (!hasAccessList) {
-    return query;
-  }
-
-  // Access list IS assigned but has no entry for this datasource → deny.
-  if (!dataSourceAccessList) {
-    throw new Error("403: You have no access to the datasource");
-  }
-
-  const queryNames = getColumnsArray(query);
-  const accessNames = Object.values(dataSourceAccessList).reduce(
-    (acc, cube) => [...acc, ...getColumnsArray(cube)],
-    [],
-  );
-
-  queryNames.forEach((cn) => {
-    // An aliased path reads its target cube's member: orders.customer.city
-    // needs access to users.city.
-    const { instance, cube } =
-      typeof cn === "string" && cn.includes(".")
-        ? memberInstance(cn, cubeToTable, resolveMemberPath)
-        : { instance: null, cube: null };
-    const name = instance && instance !== cube ? `${cube}.${cn.slice(instance.length + 1)}` : cn;
-    if (!accessNames.includes(name)) {
-      throw new Error(`403: You have no access to "${cn}" cube property`);
-    }
-  });
 
   return query;
 };

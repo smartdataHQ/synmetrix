@@ -115,6 +115,7 @@ export function buildAuthorityRevision(securityContext, rules) {
       role: userScope.role,
       hasAccessList: userScope.hasAccessList,
       access: userScope.dataSourceAccessList || null,
+      loginAccess: userScope.loginAccessList || null,
       team: userScope.teamProperties,
       member: userScope.memberProperties,
       rules: rules
