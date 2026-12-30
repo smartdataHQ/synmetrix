@@ -1447,6 +1447,9 @@
     name: sql_credentials
     schema: public
   object_relationships:
+    - name: access_list
+      using:
+        foreign_key_constraint_on: access_list_id
     - name: datasource
       using:
         foreign_key_constraint_on: datasource_id
@@ -1474,6 +1477,7 @@
     - role: user
       permission:
         columns:
+          - access_list_id
           - created_at
           - datasource_id
           - id
